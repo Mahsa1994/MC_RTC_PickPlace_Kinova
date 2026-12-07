@@ -524,7 +524,16 @@ struct ComplianceCartesianMove : mc_control::fsm::State
   // edge in run()).
   bool   return_to_hold_point_ = true;
   bool   returning_   = false;   // in the return phase (clock still frozen)
-  double return_time_ = 0.0;     // seconds spent returning, for the timeout
+  double return_time_ = 0.0;     // seconds spent in the current return attempt
+  // RETURN TIMEOUT (2026-12-07). Total time allowed to get back to the hold
+  // point, counted from the first clear and INCLUDING any re-pauses on the
+  // way. The per-attempt timer above restarts on every re-pause, so a return
+  // that kept re-triggering the force pause never timed out and needed a hand
+  // to free it (near_fast_2, 2026-12-07). Past this, carry on from where the
+  // arm is instead.
+  double return_timeout_       = 10.0;
+  bool   return_episode_       = false;
+  double return_episode_time_  = 0.0;
 
   // Saved posture-task gains, restored in teardown() - see the back-off in
   // start() and the root-cause note there.
@@ -560,6 +569,7 @@ struct ComplianceCartesianMove : mc_control::fsm::State
     if(config.has("divergence_pause"))        divergence_pause_        = config("divergence_pause");
     if(config.has("advance_on_timeout"))      advance_on_timeout_      = config("advance_on_timeout");
     if(config.has("return_to_hold_point"))    return_to_hold_point_    = config("return_to_hold_point");
+    if(config.has("return_timeout"))          return_timeout_          = config("return_timeout");
     if(config.has("v_max_lin"))               v_max_lin_               = config("v_max_lin");
     if(config.has("v_max_ang"))               v_max_ang_               = config("v_max_ang");
 
@@ -588,6 +598,8 @@ struct ComplianceCartesianMove : mc_control::fsm::State
     paused_      = false;
     returning_   = false;
     return_time_ = 0.0;
+    return_episode_      = false;
+    return_episode_time_ = 0.0;
     tick_        = 0;
 
     resyncControlToReal(ctl);
@@ -958,6 +970,7 @@ struct ComplianceCartesianMove : mc_control::fsm::State
           // target having advanced far downstream while the arm stood still.
           returning_   = true;
           return_time_ = 0.0;
+          if(!return_episode_) { return_episode_ = true; return_episode_time_ = 0.0; }
           const double back = (ctl.robot().frame(ee_frame_).position().translation()
                                - targetAt(t_elapsed_).translation()).norm();
           mc_rtc::log::warning(
@@ -1026,6 +1039,7 @@ struct ComplianceCartesianMove : mc_control::fsm::State
     // person left it.
     // Judged against realRobot(): the point is that the ARM comes back, not
     // the model.
+    if(return_episode_) return_episode_time_ += dt_;   // paused or returning
     if(returning_ && !paused_)
     {
       return_time_ += dt_;
@@ -1033,12 +1047,13 @@ struct ComplianceCartesianMove : mc_control::fsm::State
                            - targetAt(t_elapsed_).translation()).norm();
       if(back < pos_threshold_)
       {
-        returning_ = false;
+        returning_      = false;
+        return_episode_ = false;
         mc_rtc::log::success("[{}] Back at the hold point ({:.4f} m) after {:.1f}s - CLOCK RESUMED "
                              "from {:.2f}s of {:.2f}s", name(), back, return_time_,
                              t_elapsed_, effective_duration_);
       }
-      else if(return_time_ > settle_timeout_)
+      else if(return_episode_time_ > return_timeout_)
       {
         // Could not get back - the arm is still obstructed, or the person is
         // holding it below the contact threshold. Degrade to the rewind
@@ -1053,11 +1068,12 @@ struct ComplianceCartesianMove : mc_control::fsm::State
           if(dd < best_d) { best_d = dd; best_t = t; }
         }
         t_elapsed_ = std::min(t_elapsed_, best_t);
-        returning_ = false;
+        returning_      = false;
+        return_episode_ = false;
         mc_rtc::log::error("[{}] Could NOT return to the hold point ({:.4f} m still off after "
-                           "{:.1f}s) - falling back to rewinding the clock to {:.2f}s and "
-                           "resuming. The arm may still be obstructed.",
-                           name(), back, return_time_, t_elapsed_);
+                           "{:.1f}s, return_timeout {:.1f}s) - falling back to rewinding the clock "
+                           "to {:.2f}s and resuming. The arm may still be obstructed.",
+                           name(), back, return_episode_time_, return_timeout_, t_elapsed_);
       }
     }
 
