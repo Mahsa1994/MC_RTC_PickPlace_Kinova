@@ -548,6 +548,15 @@ struct ComplianceCartesianMove : mc_control::fsm::State
   bool   return_episode_       = false;
   double return_episode_time_  = 0.0;
 
+  // START DWELL (2026-12-07). Hold still for `start_dwell` seconds before the
+  // clock starts, with the contact checks off. A short fast rigid leg just
+  // before can leave the force reading ringing for a few ms: on far3 at fast
+  // and fast_2, start_4_end false-paused at t = 0.00 s with 4.51 N on every
+  // run until this. The arm does not move during the dwell, and every leg
+  // that sets it gets the same delay, so conditions stay comparable.
+  double start_dwell_ = 0.0;   // s
+  double dwell_left_  = 0.0;
+
   // Saved posture-task gains, restored in teardown() - see the back-off in
   // start() and the root-cause note there.
   double prev_posture_weight_    = 1.0;
@@ -583,6 +592,7 @@ struct ComplianceCartesianMove : mc_control::fsm::State
     if(config.has("advance_on_timeout"))      advance_on_timeout_      = config("advance_on_timeout");
     if(config.has("return_to_hold_point"))    return_to_hold_point_    = config("return_to_hold_point");
     if(config.has("return_timeout"))          return_timeout_          = config("return_timeout");
+    if(config.has("start_dwell"))             start_dwell_             = config("start_dwell");
     if(config.has("v_max_lin"))               v_max_lin_               = config("v_max_lin");
     if(config.has("v_max_ang"))               v_max_ang_               = config("v_max_ang");
     if(config.has("v_max"))                   v_max_joint_             = config("v_max");
@@ -622,6 +632,7 @@ struct ComplianceCartesianMove : mc_control::fsm::State
     return_time_ = 0.0;
     return_episode_      = false;
     return_episode_time_ = 0.0;
+    dwell_left_          = start_dwell_;
     tick_        = 0;
 
     resyncControlToReal(ctl);
@@ -788,6 +799,9 @@ struct ComplianceCartesianMove : mc_control::fsm::State
 
     ctl.solver().addTask(task_);
 
+    if(start_dwell_ > 0.0)
+      mc_rtc::log::info("[{}] start dwell {:.2f}s - holding still, contact checks off", name(), start_dwell_);
+
     if(joint_path)
     {
       double arc = 0.0;
@@ -950,6 +964,18 @@ struct ComplianceCartesianMove : mc_control::fsm::State
 
   bool run(mc_control::fsm::Controller & ctl) override
   {
+    if(dwell_left_ > 0.0)   // START DWELL - see the member note
+    {
+      dwell_left_ -= dt_;
+      task_->targetPose(targetAt(0.0));
+      if(path_poses_.size() >= 2)
+        if(auto pt = ctl.getPostureTask(ctl.robot().name()))
+          pt->target(jointRefAt(ctl, 0.0));
+      if(dwell_left_ <= 0.0)
+        mc_rtc::log::info("[{}] start dwell over - clock running, contact checks on", name());
+      return false;
+    }
+
     // Contact gate: pause the trajectory clock while the measured wrench
     // says the arm is in contact, resume only after it's been clear for
     // clear_hold_time_ (avoids chattering pause/resume at the threshold).

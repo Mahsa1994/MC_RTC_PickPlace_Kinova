@@ -531,6 +531,7 @@ states:
     joint_target: [1.7412, 0.1194, 2.2088, -0.0599, 0.9549, -1.4534]
     v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
     duration: 15.0          # floor, divided by speed_scale (was min_duration)
+    start_dwell: 0.3        # s still before the clock starts, contact checks off - see START DWELL in PickPlaceStates.cpp
     stiffness: 25.0
     damping: 12.0
     weight: 100.0
@@ -723,6 +724,7 @@ states:
     joint_target: [-3.0312, 0.1537, 2.3490, -0.1051, 0.9400, -1.4534]
     v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
     duration: 15.0          # floor, divided by speed_scale (was min_duration)
+    start_dwell: 0.3        # s still before the clock starts, contact checks off - see START DWELL in PickPlaceStates.cpp
     stiffness: 25.0
     damping: 12.0
     weight: 100.0
@@ -775,6 +777,7 @@ states:
     joint_target: [1.6522, -0.2699, 1.8801, -0.0026, 0.9525, -1.4534]
     v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
     duration: 15.0          # floor, divided by speed_scale (was min_duration)
+    start_dwell: 0.3        # s still before the clock starts, contact checks off - see START DWELL in PickPlaceStates.cpp
     stiffness: 25.0
     damping: 12.0
     weight: 100.0
@@ -848,6 +851,7 @@ states:
     joint_target: [-3.0683, -0.2699, 1.8801, -0.0026, 0.9525, -1.4534]
     v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
     duration: 15.0          # floor, divided by speed_scale (was min_duration)
+    start_dwell: 0.3        # s still before the clock starts, contact checks off - see START DWELL in PickPlaceStates.cpp
     stiffness: 25.0
     damping: 12.0
     weight: 100.0
@@ -900,6 +904,7 @@ states:
     joint_target: [1.6243, -0.6464, 1.4741, 0.0037, 0.8512, -1.4534]
     v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
     duration: 15.0          # floor, divided by speed_scale (was min_duration)
+    start_dwell: 0.3        # s still before the clock starts, contact checks off - see START DWELL in PickPlaceStates.cpp
     stiffness: 25.0
     damping: 12.0
     weight: 100.0
@@ -973,6 +978,7 @@ states:
     joint_target: [-3.0314, -0.5614, 1.4110, -0.1049, 0.9267, -1.4534]
     v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
     duration: 15.0          # floor, divided by speed_scale (was min_duration)
+    start_dwell: 0.3        # s still before the clock starts, contact checks off - see START DWELL in PickPlaceStates.cpp
     stiffness: 25.0
     damping: 12.0
     weight: 100.0
@@ -1029,6 +1035,7 @@ states:
     joint_target: [1.8014, -0.6769, 1.2161, -0.0939, 0.9141, -1.4534]
     v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
     duration: 15.0          # floor, divided by speed_scale (was min_duration)
+    start_dwell: 0.3        # s still before the clock starts, contact checks off - see START DWELL in PickPlaceStates.cpp
     stiffness: 25.0
     damping: 12.0
     weight: 100.0
@@ -1102,6 +1109,7 @@ states:
     joint_target: [-3.0339, -0.6769, 1.2161, -0.0939, 0.9141, -1.4534]
     v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
     duration: 15.0          # floor, divided by speed_scale (was min_duration)
+    start_dwell: 0.3        # s still before the clock starts, contact checks off - see START DWELL in PickPlaceStates.cpp
     stiffness: 25.0
     damping: 12.0
     weight: 100.0
