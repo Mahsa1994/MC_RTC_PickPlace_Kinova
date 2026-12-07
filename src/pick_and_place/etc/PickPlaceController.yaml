@@ -53,6 +53,9 @@ place_pose:
 # trial from there. Driver, bridge, wrench tare and the arm's live state all
 # persist between trials - that is what makes back-to-back runs comparable.
 #
+# (2026-12-07: no leg takes `targets:`/`waypoints:` any more - step_2 is a
+# rigid joint move and the compliant legs follow joint_target. The note
+# below is historical.)
 # step_2 is the only leg a profile can reshape: it is the sole Cartesian
 # state and the only one the participant is near. A profile may set
 #   targets:   {step_2: [x, y, z]}        - move the traverse ENDPOINT
@@ -287,6 +290,8 @@ speed_scale: 1.0
 # Cartesian leg: `stiffness`/`damping`/`weight`, the `gains:` block, and
 # `contact_force_threshold` / `clear_hold_time`. Only the Cartesian legs are
 # compliant; JointMove legs are rigid by design.
+# SINCE 2026-12-07 the compliant legs are step_1* and start_*_end, on a
+# joint-space arc (`joint_target:`) - see the note in step_1.
 
 StatesLibraries:
   - /home/vscode/workspace/install/pick_and_place/lib/mc_states
@@ -514,17 +519,32 @@ states:
   # STILL NEEDED: step_2, unload_1.
 
   step_1:
-    base: DirectJointMove   # sent to the JTC in one go - see the joint-legs note above start_1
-    v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it
-    use_speed_scale: true
-    profile: quintic        # JointMove's curve - durations unchanged at every speed
+    # COMPLIANT SINCE 2026-12-07 (was a rigid DirectJointMove). The compliant
+    # legs moved from step_2 / step_1_return to start <-> step_1, which passes
+    # closest to the participant. `joint_target:` makes ComplianceCartesianMove
+    # follow the same joint-space arc, with the same timing, as the
+    # DirectJointMove it replaces - a straight line would cut the ~90 deg base
+    # turn short by 6-17 cm - and pause on contact like the old compliant legs.
     # Captured 2026-10-12 from init_q with the arm placed by hand.
     # RE-CAPTURED 2026-10-14 off /joint_states, container removed.
-    target: [1.7412, 0.1194, 2.2088, -0.0599, 0.9549, -1.4534]
-    min_duration: 15.0      # floor, divided by speed_scale - as JointMove's duration
-    threshold: 0.05
-    track_tolerance: 0.15   # rad, arm this far off the plan -> stop and hold
+    base: ComplianceCartesianMove
+    joint_target: [1.7412, 0.1194, 2.2088, -0.0599, 0.9549, -1.4534]
+    v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
+    duration: 15.0          # floor, divided by speed_scale (was min_duration)
+    stiffness: 25.0
+    damping: 12.0
+    weight: 100.0
+    contact_force_threshold: 2.0
+    contact_moment_threshold: 2.0
+    contact_moment_speed_gain: 0.0
+    divergence_pause: 0.010
+    clear_hold_time: 0.3
+    settle_timeout: 8.0
     next: step_2
+    gains:
+      mass:      {linear: [3, 3, 3],       angular: [2, 2, 2]}
+      stiffness: {linear: [100, 100, 100], angular: [10, 10, 10]}
+      damping:   {linear: [60, 60, 60],    angular: [15, 15, 15]}
 
   # unload_1 - tip the container by rolling the wrist. JointMove: it is a
   # single-joint motion with no meaningful Cartesian path.
@@ -599,6 +619,8 @@ states:
     track_tolerance: 0.15   # rad, real arm this far off the plan -> stop and hold
     next: step_2_return   # defined once the new plan lands
 
+  # ⚠ RIGID SINCE 2026-12-07 - compliance moved to step_1 / start_1_end (see
+  # the note in step_1). The text below describes the old compliant version.
   # step_2 - THE PARTICIPANT-FACING LEG. Cartesian + compliant on purpose:
   # this is the only state whose path can be reshaped per trial condition
   # (near/far) and the only one that yields when a participant pushes it.
@@ -623,52 +645,21 @@ states:
   # joint_1 is identical at step_1 and step_2 (1.7412), so this leg
   # involves no base rotation and never crosses the +/-pi branch cut.
   step_2:
-    base: ComplianceCartesianMove
-    target:
-      translation: [0.1156, 0.6659, 0.2153]
-      rotation:    [2.3439, -0.1202, 3.0799]
-    waypoints: []   # EXPERIMENT KNOB - proximity to participant
-    duration: 4.0   # MINIMUM only
-    v_max_lin: 0.05 # EXPERIMENT KNOB - m/s
-    v_max_ang: 0.05 # EXPERIMENT KNOB - rad/s
-    stiffness: 25.0
-    damping: 12.0
-    weight: 100.0
-    # SENSITIVITY RAISED 2026-10-14. Previously 8.0 N / 0.03 rad, which made
-    # a deliberate shove necessary to trip the pause.
-    # Measured noise floors with the container removed (worst case over a
-    # full cycle, from the RAW wrench and model-vs-real log lines):
-    #     force           0.49 N      <- bridge deadband already blocks <1.0
-    #     moment          0.68 Nm     <- bridge deadband already blocks <1.5
-    #     model-vs-real   0.0016 rad
-    # The bridge's deadband is what rejects noise; anything reaching this
-    # state is already real signal, so an 8 N threshold on top of a 1 N
-    # deadband bought nothing but required force. 2.0 N keeps 4x margin over
-    # the worst noise and is 4x easier to trigger.
-    # contact_moment_threshold stays at 2.0: the 1.5 Nm deadband dominates
-    # it, so lowering it would have little effect without also lowering the
-    # deadband (which lives in the bridge and is shared with
-    # impedance_control).
-    contact_force_threshold: 2.0   # must stay above deadband_force (1.0) on the bridge
-    contact_moment_threshold: 2.0
-    contact_moment_speed_gain: 0.0
-    # 0.03 -> 0.010: purely kinematic, needs no wrench at all. Normal
-    # model-vs-real is 0.0016, so this keeps ~6x margin while needing
-    # only 0.57 deg of hold-back instead of 1.7 deg.
-    divergence_pause: 0.010
-    clear_hold_time: 0.3
-    settle_timeout: 8.0
+    # RIGID SINCE 2026-12-07 (was ComplianceCartesianMove) - compliance moved
+    # to step_1 / start_*_end, see the note in step_1. Old Cartesian target
+    # (FK of these joints): translation None, rotation None.
+    # min_duration + v_max keep the old planned duration at every speed
+    # (min_duration / speed_scale); only at fast_2 can DirectJointMove's
+    # 1.0 rad/s cap stretch it a little.
+    base: DirectJointMove
+    target: [1.7412, -0.8973, 1.4013, -0.0604, 0.0383, -1.4534]
+    v_max: 0.072            # rad/s at speed_scale 1.0 - just enough that min_duration binds
+    use_speed_scale: true
+    profile: quintic
+    min_duration: 26.5      # = the old compliant leg's duration at speed_scale 1.0
+    threshold: 0.05
+    track_tolerance: 0.15   # rad, arm this far off the plan -> stop and hold
     next: unload_1
-    gains:
-      mass:
-        linear:  [3, 3, 3]
-        angular: [2, 2, 2]
-      stiffness:
-        linear:  [100, 100, 100]
-        angular: [10, 10, 10]
-      damping:
-        linear:  [60, 60, 60]
-        angular: [15, 15, 15]
 
   # step_1_return - the inbound half of the step_1 <-> step_2 traverse, so
   # also compliant Cartesian. Same physical pose as step_1, but reached as a
@@ -688,6 +679,8 @@ states:
     track_tolerance: 0.15   # rad, real arm this far off the plan -> stop and hold
     next: step_1_return
 
+  # ⚠ RIGID SINCE 2026-12-07 - compliance moved to step_1 / start_1_end (see
+  # the note in step_1). The text below describes the old compliant version.
   # step_1_return - the INBOUND half of the step_1 <-> step_2 traverse, so
   # compliant Cartesian like step_2 (2026-10-12). Both directions of the
   # participant-facing traverse yield on contact; everything else in the
@@ -704,67 +697,46 @@ states:
   # pairs in snapshots/: worst translation error 0.081 mm. Reconstruction
   # residual here 4e-16.
   step_1_return:
-    base: ComplianceCartesianMove
-    target:
-      translation: [0.0341, 0.2382, 0.3696]
-      rotation:    [3.0366, 0.0316, 3.0547]
-    waypoints: []   # keep [] - see the via-point stop warning in trials:
-    duration: 4.0   # MINIMUM only
-    v_max_lin: 0.05
-    v_max_ang: 0.05
-    stiffness: 25.0
-    damping: 12.0
-    weight: 100.0
-    # SENSITIVITY RAISED 2026-10-14. Previously 8.0 N / 0.03 rad, which made
-    # a deliberate shove necessary to trip the pause.
-    # Measured noise floors with the container removed (worst case over a
-    # full cycle, from the RAW wrench and model-vs-real log lines):
-    #     force           0.49 N      <- bridge deadband already blocks <1.0
-    #     moment          0.68 Nm     <- bridge deadband already blocks <1.5
-    #     model-vs-real   0.0016 rad
-    # The bridge's deadband is what rejects noise; anything reaching this
-    # state is already real signal, so an 8 N threshold on top of a 1 N
-    # deadband bought nothing but required force. 2.0 N keeps 4x margin over
-    # the worst noise and is 4x easier to trigger.
-    # contact_moment_threshold stays at 2.0: the 1.5 Nm deadband dominates
-    # it, so lowering it would have little effect without also lowering the
-    # deadband (which lives in the bridge and is shared with
-    # impedance_control).
-    contact_force_threshold: 2.0   # must stay above deadband_force (1.0) on the bridge
-    contact_moment_threshold: 2.0
-    contact_moment_speed_gain: 0.0
-    # 0.03 -> 0.010: purely kinematic, needs no wrench at all. Normal
-    # model-vs-real is 0.0016, so this keeps ~6x margin while needing
-    # only 0.57 deg of hold-back instead of 1.7 deg.
-    divergence_pause: 0.010
-    clear_hold_time: 0.3
-    settle_timeout: 8.0
+    # RIGID SINCE 2026-12-07 (was ComplianceCartesianMove) - compliance moved
+    # to step_1 / start_*_end, see the note in step_1. Old Cartesian target
+    # (FK of these joints): translation None, rotation None.
+    # min_duration + v_max keep the old planned duration at every speed
+    # (min_duration / speed_scale); only at fast_2 can DirectJointMove's
+    # 1.0 rad/s cap stretch it a little.
+    base: DirectJointMove
+    target: [1.7412, 0.1194, 2.2088, -0.0599, 0.9549, -1.4534]
+    v_max: 0.072            # rad/s at speed_scale 1.0 - just enough that min_duration binds
+    use_speed_scale: true
+    profile: quintic
+    min_duration: 26.5      # = the old compliant leg's duration at speed_scale 1.0
+    threshold: 0.05
+    track_tolerance: 0.15   # rad, arm this far off the plan -> stop and hold
     next: start_1_end
-    gains:
-      mass:
-        linear:  [3, 3, 3]
-        angular: [2, 2, 2]
-      stiffness:
-        linear:  [100, 100, 100]
-        angular: [10, 10, 10]
-      damping:
-        linear:  [60, 60, 60]
-        angular: [15, 15, 15]
 
 
   # start_1_end - near's return-to-start. Separate state from start_1 for the
   # same reason start_2_end/start_3_end are: mc_rtc keys transitions on
   # (state, output), so a state cannot both begin and end a chain.
   start_1_end:
-    base: DirectJointMove   # sent to the JTC in one go - see the joint-legs note above start_1
-    v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it
-    use_speed_scale: true
-    profile: quintic        # JointMove's curve - durations unchanged at every speed
-    target: [-3.0312, 0.1537, 2.3490, -0.1051, 0.9400, -1.4534]   # = start_1
-    min_duration: 15.0      # floor, divided by speed_scale - as JointMove's duration
-    threshold: 0.05
-    track_tolerance: 0.15   # rad, arm this far off the plan -> stop and hold
+    # COMPLIANT SINCE 2026-12-07 - see the note in step_1.
+    base: ComplianceCartesianMove
+    joint_target: [-3.0312, 0.1537, 2.3490, -0.1051, 0.9400, -1.4534]
+    v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
+    duration: 15.0          # floor, divided by speed_scale (was min_duration)
+    stiffness: 25.0
+    damping: 12.0
+    weight: 100.0
+    contact_force_threshold: 2.0
+    contact_moment_threshold: 2.0
+    contact_moment_speed_gain: 0.0
+    divergence_pause: 0.010
+    clear_hold_time: 0.3
+    settle_timeout: 8.0
     next: TrialGate
+    gains:
+      mass:      {linear: [3, 3, 3],       angular: [2, 2, 2]}
+      stiffness: {linear: [100, 100, 100], angular: [10, 10, 10]}
+      damping:   {linear: [60, 60, 60],    angular: [15, 15, 15]}
 
   # ═══════════════════════════════════════════════════════════════════
   #  far1 CHAIN (2026-10-14) - a SEPARATE set of states, not overrides
@@ -798,24 +770,11 @@ states:
     track_tolerance: 0.15   # rad, arm this far off the plan -> stop and hold
     next: step_1_far1
   step_1_far1:
-    base: DirectJointMove   # sent to the JTC in one go - see the joint-legs note above start_1
-    v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it
-    use_speed_scale: true
-    profile: quintic        # JointMove's curve - durations unchanged at every speed
-    target: [1.6522, -0.2699, 1.8801, -0.0026, 0.9525, -1.4534]
-    min_duration: 15.0      # floor, divided by speed_scale - as JointMove's duration
-    threshold: 0.05
-    track_tolerance: 0.15   # rad, arm this far off the plan -> stop and hold
-    next: step_2_far1
-  step_2_far1:
+    # COMPLIANT SINCE 2026-12-07 - see the note in step_1.
     base: ComplianceCartesianMove
-    target:
-      translation: [0.1716, 0.6640, 0.2160]
-      rotation:    [2.3900, -0.1685, 3.0296]
-    waypoints: []
-    duration: 4.0
-    v_max_lin: 0.05
-    v_max_ang: 0.05
+    joint_target: [1.6522, -0.2699, 1.8801, -0.0026, 0.9525, -1.4534]
+    v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
+    duration: 15.0          # floor, divided by speed_scale (was min_duration)
     stiffness: 25.0
     damping: 12.0
     weight: 100.0
@@ -825,11 +784,27 @@ states:
     divergence_pause: 0.010
     clear_hold_time: 0.3
     settle_timeout: 8.0
-    next: unload_far1
+    next: step_2_far1
     gains:
       mass:      {linear: [3, 3, 3],       angular: [2, 2, 2]}
       stiffness: {linear: [100, 100, 100], angular: [10, 10, 10]}
       damping:   {linear: [60, 60, 60],    angular: [15, 15, 15]}
+  step_2_far1:
+    # RIGID SINCE 2026-12-07 (was ComplianceCartesianMove) - compliance moved
+    # to step_1 / start_*_end, see the note in step_1. Old Cartesian target
+    # (FK of these joints): translation None, rotation None.
+    # min_duration + v_max keep the old planned duration at every speed
+    # (min_duration / speed_scale); only at fast_2 can DirectJointMove's
+    # 1.0 rad/s cap stretch it a little.
+    base: DirectJointMove
+    target: [1.8232, -0.9163, 1.3348, -0.0463, 0.1240, -1.4534]
+    v_max: 0.055            # rad/s at speed_scale 1.0 - just enough that min_duration binds
+    use_speed_scale: true
+    profile: quintic
+    min_duration: 28.4      # = the old compliant leg's duration at speed_scale 1.0
+    threshold: 0.05
+    track_tolerance: 0.15   # rad, arm this far off the plan -> stop and hold
+    next: unload_far1
   unload_far1:
     base: DirectJointMove   # sent to the JTC in one go - see the wrist-roll note above unload_1
     target: [1.8232, -0.9163, 1.3348, -0.0463, 0.1240, 1.4303]
@@ -850,14 +825,29 @@ states:
     track_tolerance: 0.15   # rad, real arm this far off the plan -> stop and hold
     next: step_1_far1_return
   step_1_far1_return:
+    # RIGID SINCE 2026-12-07 (was ComplianceCartesianMove) - compliance moved
+    # to step_1 / start_*_end, see the note in step_1. Old Cartesian target
+    # (FK of these joints): translation None, rotation None.
+    # min_duration + v_max keep the old planned duration at every speed
+    # (min_duration / speed_scale); only at fast_2 can DirectJointMove's
+    # 1.0 rad/s cap stretch it a little.
+    base: DirectJointMove
+    target: [1.6522, -0.2699, 1.8801, -0.0026, 0.9525, -1.4534]
+    v_max: 0.055            # rad/s at speed_scale 1.0 - just enough that min_duration binds
+    use_speed_scale: true
+    profile: quintic
+    min_duration: 28.4      # = the old compliant leg's duration at speed_scale 1.0
+    threshold: 0.05
+    track_tolerance: 0.15   # rad, arm this far off the plan -> stop and hold
+    next: start_2_end
+  start_2_end:
+    # COMPLIANT SINCE 2026-12-07 - see the note in step_1.
+    # same pose as start_2; separate state because mc_rtc keys
+    # transitions on (state, output) and this one returns to the gate
     base: ComplianceCartesianMove
-    target:
-      translation: [0.0318, 0.3776, 0.3406]
-      rotation:    [3.1025, -0.0011, -3.1070]
-    waypoints: []
-    duration: 4.0
-    v_max_lin: 0.05
-    v_max_ang: 0.05
+    joint_target: [-3.0683, -0.2699, 1.8801, -0.0026, 0.9525, -1.4534]
+    v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
+    duration: 15.0          # floor, divided by speed_scale (was min_duration)
     stiffness: 25.0
     damping: 12.0
     weight: 100.0
@@ -867,23 +857,11 @@ states:
     divergence_pause: 0.010
     clear_hold_time: 0.3
     settle_timeout: 8.0
-    next: start_2_end
+    next: TrialGate
     gains:
       mass:      {linear: [3, 3, 3],       angular: [2, 2, 2]}
       stiffness: {linear: [100, 100, 100], angular: [10, 10, 10]}
       damping:   {linear: [60, 60, 60],    angular: [15, 15, 15]}
-  start_2_end:
-    base: DirectJointMove   # sent to the JTC in one go - see the joint-legs note above start_1
-    v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it
-    use_speed_scale: true
-    profile: quintic        # JointMove's curve - durations unchanged at every speed
-    target: [-3.0683, -0.2699, 1.8801, -0.0026, 0.9525, -1.4534]
-    # same pose as start_2; separate state because mc_rtc keys
-    # transitions on (state, output) and this one returns to the gate
-    min_duration: 15.0      # floor, divided by speed_scale - as JointMove's duration
-    threshold: 0.05
-    track_tolerance: 0.15   # rad, arm this far off the plan -> stop and hold
-    next: TrialGate
 
 
   # ═══════════════════════════════════════════════════════════════════
@@ -916,25 +894,12 @@ states:
     track_tolerance: 0.15   # rad, arm this far off the plan -> stop and hold
     next: step_1_far2
   step_1_far2:
-    base: DirectJointMove   # sent to the JTC in one go - see the joint-legs note above start_1
-    v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it
-    use_speed_scale: true
-    profile: quintic        # JointMove's curve - durations unchanged at every speed
-    target: [1.6243, -0.6464, 1.4741, 0.0037, 0.8512, -1.4534]
+    # COMPLIANT SINCE 2026-12-07 - see the note in step_1.
     # as captured - see the note above about NOT snapping this one
-    min_duration: 15.0      # floor, divided by speed_scale - as JointMove's duration
-    threshold: 0.05
-    track_tolerance: 0.15   # rad, arm this far off the plan -> stop and hold
-    next: step_2_far2
-  step_2_far2:
     base: ComplianceCartesianMove
-    target:
-      translation: [0.2099, 0.6641, 0.2188]
-      rotation:    [2.4535, -0.2043, 3.0621]
-    waypoints: []
-    duration: 4.0
-    v_max_lin: 0.05
-    v_max_ang: 0.05
+    joint_target: [1.6243, -0.6464, 1.4741, 0.0037, 0.8512, -1.4534]
+    v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
+    duration: 15.0          # floor, divided by speed_scale (was min_duration)
     stiffness: 25.0
     damping: 12.0
     weight: 100.0
@@ -944,11 +909,27 @@ states:
     divergence_pause: 0.010
     clear_hold_time: 0.3
     settle_timeout: 8.0
-    next: unload_far2
+    next: step_2_far2
     gains:
       mass:      {linear: [3, 3, 3],       angular: [2, 2, 2]}
       stiffness: {linear: [100, 100, 100], angular: [10, 10, 10]}
       damping:   {linear: [60, 60, 60],    angular: [15, 15, 15]}
+  step_2_far2:
+    # RIGID SINCE 2026-12-07 (was ComplianceCartesianMove) - compliance moved
+    # to step_1 / start_*_end, see the note in step_1. Old Cartesian target
+    # (FK of these joints): translation None, rotation None.
+    # min_duration + v_max keep the old planned duration at every speed
+    # (min_duration / speed_scale); only at fast_2 can DirectJointMove's
+    # 1.0 rad/s cap stretch it a little.
+    base: DirectJointMove
+    target: [1.8730, -0.9377, 1.2502, 0.0361, 0.2409, -1.4534]
+    v_max: 0.053            # rad/s at speed_scale 1.0 - just enough that min_duration binds
+    use_speed_scale: true
+    profile: quintic
+    min_duration: 21.9      # = the old compliant leg's duration at speed_scale 1.0
+    threshold: 0.05
+    track_tolerance: 0.15   # rad, arm this far off the plan -> stop and hold
+    next: unload_far2
   unload_far2:
     base: DirectJointMove   # sent to the JTC in one go - see the wrist-roll note above unload_1
     target: [1.8730, -0.9377, 1.2502, 0.0361, 0.2409, 1.5556]
@@ -969,14 +950,29 @@ states:
     track_tolerance: 0.15   # rad, real arm this far off the plan -> stop and hold
     next: step_1_far2_return
   step_1_far2_return:
+    # RIGID SINCE 2026-12-07 (was ComplianceCartesianMove) - compliance moved
+    # to step_1 / start_*_end, see the note in step_1. Old Cartesian target
+    # (FK of these joints): translation None, rotation None.
+    # min_duration + v_max keep the old planned duration at every speed
+    # (min_duration / speed_scale); only at fast_2 can DirectJointMove's
+    # 1.0 rad/s cap stretch it a little.
+    base: DirectJointMove
+    target: [1.6243, -0.6464, 1.4741, 0.0037, 0.8512, -1.4534]
+    v_max: 0.053            # rad/s at speed_scale 1.0 - just enough that min_duration binds
+    use_speed_scale: true
+    profile: quintic
+    min_duration: 21.9      # = the old compliant leg's duration at speed_scale 1.0
+    threshold: 0.05
+    track_tolerance: 0.15   # rad, arm this far off the plan -> stop and hold
+    next: start_3_end
+  start_3_end:
+    # COMPLIANT SINCE 2026-12-07 - see the note in step_1.
+    # same pose as start_3; separate state because mc_rtc keys
+    # transitions on (state, output)
     base: ComplianceCartesianMove
-    target:
-      translation: [0.0309, 0.5424, 0.2828]
-      rotation:    [2.9721, -0.0118, -3.0745]
-    waypoints: []
-    duration: 4.0
-    v_max_lin: 0.05
-    v_max_ang: 0.05
+    joint_target: [-3.0314, -0.5614, 1.4110, -0.1049, 0.9267, -1.4534]
+    v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
+    duration: 15.0          # floor, divided by speed_scale (was min_duration)
     stiffness: 25.0
     damping: 12.0
     weight: 100.0
@@ -986,23 +982,11 @@ states:
     divergence_pause: 0.010
     clear_hold_time: 0.3
     settle_timeout: 8.0
-    next: start_3_end
+    next: TrialGate
     gains:
       mass:      {linear: [3, 3, 3],       angular: [2, 2, 2]}
       stiffness: {linear: [100, 100, 100], angular: [10, 10, 10]}
       damping:   {linear: [60, 60, 60],    angular: [15, 15, 15]}
-  start_3_end:
-    base: DirectJointMove   # sent to the JTC in one go - see the joint-legs note above start_1
-    v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it
-    use_speed_scale: true
-    profile: quintic        # JointMove's curve - durations unchanged at every speed
-    target: [-3.0314, -0.5614, 1.4110, -0.1049, 0.9267, -1.4534]
-    # same pose as start_3; separate state because mc_rtc keys
-    # transitions on (state, output)
-    min_duration: 15.0      # floor, divided by speed_scale - as JointMove's duration
-    threshold: 0.05
-    track_tolerance: 0.15   # rad, arm this far off the plan -> stop and hold
-    next: TrialGate
 
   # ═══════════════════════════════════════════════════════════════════
   #  far3 CHAIN (2026-11-04) - fourth distance condition, same shape
@@ -1039,26 +1023,12 @@ states:
     track_tolerance: 0.15   # rad, arm this far off the plan -> stop and hold
     next: step_1_far3
   step_1_far3:
-    base: DirectJointMove   # sent to the JTC in one go - see the joint-legs note above start_1
-    v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it
-    use_speed_scale: true
-    profile: quintic        # JointMove's curve - durations unchanged at every speed
-    target: [1.8014, -0.6769, 1.2161, -0.0939, 0.9141, -1.4534]
+    # COMPLIANT SINCE 2026-12-07 - see the note in step_1.
     # start_4 with the base turned - see the note above
-    min_duration: 15.0      # floor, divided by speed_scale - as JointMove's duration
-    threshold: 0.05
-    track_tolerance: 0.15   # rad, arm this far off the plan -> stop and hold
-    next: step_2_far3
-  step_2_far3:
     base: ComplianceCartesianMove
-    target:
-      translation: [0.1991, 0.6715, 0.2530]
-      rotation:    [2.5687, -0.1162, 2.9294]
-    # FK of [1.8684, -0.9224, 1.1084, -0.0931, 0.5311, -1.4534]
-    waypoints: []
-    duration: 4.0
-    v_max_lin: 0.05
-    v_max_ang: 0.05
+    joint_target: [1.8014, -0.6769, 1.2161, -0.0939, 0.9141, -1.4534]
+    v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
+    duration: 15.0          # floor, divided by speed_scale (was min_duration)
     stiffness: 25.0
     damping: 12.0
     weight: 100.0
@@ -1068,11 +1038,27 @@ states:
     divergence_pause: 0.010
     clear_hold_time: 0.3
     settle_timeout: 8.0
-    next: unload_far3
+    next: step_2_far3
     gains:
       mass:      {linear: [3, 3, 3],       angular: [2, 2, 2]}
       stiffness: {linear: [100, 100, 100], angular: [10, 10, 10]}
       damping:   {linear: [60, 60, 60],    angular: [15, 15, 15]}
+  step_2_far3:
+    # RIGID SINCE 2026-12-07 (was ComplianceCartesianMove) - compliance moved
+    # to step_1 / start_*_end, see the note in step_1. Old Cartesian target
+    # (FK of these joints): translation None, rotation None.
+    # min_duration + v_max keep the old planned duration at every speed
+    # (min_duration / speed_scale); only at fast_2 can DirectJointMove's
+    # 1.0 rad/s cap stretch it a little.
+    base: DirectJointMove
+    target: [1.8684, -0.9224, 1.1084, -0.0931, 0.5311, -1.4534]
+    v_max: 0.073            # rad/s at speed_scale 1.0 - just enough that min_duration binds
+    use_speed_scale: true
+    profile: quintic
+    min_duration: 9.9      # = the old compliant leg's duration at speed_scale 1.0
+    threshold: 0.05
+    track_tolerance: 0.15   # rad, arm this far off the plan -> stop and hold
+    next: unload_far3
   unload_far3:
     base: DirectJointMove   # sent to the JTC in one go - see the wrist-roll note above unload_1
     target: [1.8684, -0.9224, 1.1084, -0.0931, 0.5311, 1.5556]
@@ -1093,15 +1079,29 @@ states:
     track_tolerance: 0.15   # rad, real arm this far off the plan -> stop and hold
     next: step_1_far3_return
   step_1_far3_return:
+    # RIGID SINCE 2026-12-07 (was ComplianceCartesianMove) - compliance moved
+    # to step_1 / start_*_end, see the note in step_1. Old Cartesian target
+    # (FK of these joints): translation None, rotation None.
+    # min_duration + v_max keep the old planned duration at every speed
+    # (min_duration / speed_scale); only at fast_2 can DirectJointMove's
+    # 1.0 rad/s cap stretch it a little.
+    base: DirectJointMove
+    target: [1.8014, -0.6769, 1.2161, -0.0939, 0.9141, -1.4534]
+    v_max: 0.073            # rad/s at speed_scale 1.0 - just enough that min_duration binds
+    use_speed_scale: true
+    profile: quintic
+    min_duration: 9.9      # = the old compliant leg's duration at speed_scale 1.0
+    threshold: 0.05
+    track_tolerance: 0.15   # rad, arm this far off the plan -> stop and hold
+    next: start_4_end
+  start_4_end:
+    # COMPLIANT SINCE 2026-12-07 - see the note in step_1.
+    # same pose as start_4; separate state because mc_rtc keys
+    # transitions on (state, output)
     base: ComplianceCartesianMove
-    target:
-      translation: [0.1287, 0.5965, 0.3472]
-      rotation:    [2.7972, -0.0030, 2.9841]
-    # FK of step_1_far3's joints
-    waypoints: []
-    duration: 4.0
-    v_max_lin: 0.05
-    v_max_ang: 0.05
+    joint_target: [-3.0339, -0.6769, 1.2161, -0.0939, 0.9141, -1.4534]
+    v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
+    duration: 15.0          # floor, divided by speed_scale (was min_duration)
     stiffness: 25.0
     damping: 12.0
     weight: 100.0
@@ -1111,23 +1111,11 @@ states:
     divergence_pause: 0.010
     clear_hold_time: 0.3
     settle_timeout: 8.0
-    next: start_4_end
+    next: TrialGate
     gains:
       mass:      {linear: [3, 3, 3],       angular: [2, 2, 2]}
       stiffness: {linear: [100, 100, 100], angular: [10, 10, 10]}
       damping:   {linear: [60, 60, 60],    angular: [15, 15, 15]}
-  start_4_end:
-    base: DirectJointMove   # sent to the JTC in one go - see the joint-legs note above start_1
-    v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it
-    use_speed_scale: true
-    profile: quintic        # JointMove's curve - durations unchanged at every speed
-    target: [-3.0339, -0.6769, 1.2161, -0.0939, 0.9141, -1.4534]
-    # same pose as start_4; separate state because mc_rtc keys
-    # transitions on (state, output)
-    min_duration: 15.0      # floor, divided by speed_scale - as JointMove's duration
-    threshold: 0.05
-    track_tolerance: 0.15   # rad, arm this far off the plan -> stop and hold
-    next: TrialGate
 
   # ── Trial gate ───────────────────────────────────────────────────────
   # The arm parks at start_1 and waits here for a trial name on

@@ -25,6 +25,7 @@
 #include <mc_tasks/BSplineTrajectoryTask.h>
 #include <mc_tasks/ImpedanceTask.h>
 #include <mc_rtc/logging.h>
+#include <RBDyn/FK.h>
 
 #include <SpaceVecAlg/Conversions.h>
 #include <algorithm>
@@ -438,6 +439,18 @@ struct ComplianceCartesianMove : mc_control::fsm::State
   double v_max_ang_       = 0.05;   // rad/s
   double effective_duration_ = 3.0;
 
+  // JOINT-SPACE PATH (2026-12-07). `joint_target: [6 values, rad]` in place
+  // of `target:` makes this leg follow the same arc a joint move would -
+  // q0 + s*dq, mapped through FK - instead of a straight Cartesian line,
+  // with all the contact handling below unchanged. For the start <-> step_1
+  // legs, whose ~90 deg base turn a straight line would cut short by 6-17 cm.
+  // Timing is DirectJointMove's quintic rule: `v_max` (rad/s at speed_scale
+  // 1, capped at 1.0 rad/s once scaled) and `duration` as the floor.
+  std::vector<double> joint_target_;
+  double v_max_joint_ = 0.05;
+  std::vector<sva::PTransformd> path_poses_;  // FK samples, uniform in s; empty = Cartesian path
+  std::vector<double> path_q0_, path_dq_;
+
   // Kinematic tracking gains (how fast the compliant pose chases its target)
   double task_stiffness_ = 20.0;
   double task_damping_   = 10.0;
@@ -572,8 +585,17 @@ struct ComplianceCartesianMove : mc_control::fsm::State
     if(config.has("return_timeout"))          return_timeout_          = config("return_timeout");
     if(config.has("v_max_lin"))               v_max_lin_               = config("v_max_lin");
     if(config.has("v_max_ang"))               v_max_ang_               = config("v_max_ang");
+    if(config.has("v_max"))                   v_max_joint_             = config("v_max");
+    if(config.has("joint_target"))
+    {
+      std::vector<double> jt = config("joint_target");
+      if(jt.size() != 6)
+        mc_rtc::log::error_and_throw<std::runtime_error>("[{}] joint_target needs 6 values, got {}",
+                                                         name(), jt.size());
+      joint_target_ = jt;
+    }
 
-    target_cfg_ = config("target");
+    if(joint_target_.empty()) target_cfg_ = config("target");
 
     if(config.has("waypoints"))
     {
@@ -603,7 +625,13 @@ struct ComplianceCartesianMove : mc_control::fsm::State
     tick_        = 0;
 
     resyncControlToReal(ctl);
-    sva::PTransformd final_target = resolveTarget(ctl, target_cfg_, ee_frame_);
+    const bool joint_path = !joint_target_.empty();
+    path_poses_.clear();
+    sva::PTransformd final_target =
+        joint_path ? buildJointPath(ctl) : resolveTarget(ctl, target_cfg_, ee_frame_);
+    if(joint_path && (ppc(ctl).translationFor(name()) || ppc(ctl).waypointsFor(name())))
+      mc_rtc::log::warning("[{}] trial '{}' sets a target/waypoints for this leg - IGNORED, "
+                           "it follows joint_target", name(), ppc(ctl).activeTrial());
     // A trial profile may MOVE this leg's endpoint (see `targets:` in the
     // YAML). Preferred over `waypoints` for a distance manipulation: a
     // via-point makes targetAt()'s per-segment quintic stop the arm dead at
@@ -616,7 +644,7 @@ struct ComplianceCartesianMove : mc_control::fsm::State
     // that is a genuinely different ARM POSE needs - far1's tool orientation
     // differs from near's by 7.87 deg at step_2, and inheriting near's there
     // would command a pose that was never captured.
-    if(const Eigen::Vector3d * tr = ppc(ctl).translationFor(name()))
+    if(const Eigen::Vector3d * tr = joint_path ? nullptr : ppc(ctl).translationFor(name()))
     {
       mc_rtc::log::info("[{}] trial '{}' moves endpoint {:.4f} m -> [{:+.4f}, {:+.4f}, {:+.4f}]",
                         name(), ppc(ctl).activeTrial(),
@@ -651,8 +679,10 @@ struct ComplianceCartesianMove : mc_control::fsm::State
     // YAML). Falls through to the state's own `waypoints:` when the active
     // trial says nothing about this state, so profiles only need to list the
     // legs they actually change.
-    const std::vector<Eigen::Vector3d> * wp_override = ppc(ctl).waypointsFor(name());
-    const std::vector<Eigen::Vector3d> & wps_in = wp_override ? *wp_override : pos_waypoints_;
+    static const std::vector<Eigen::Vector3d> no_waypoints;
+    const std::vector<Eigen::Vector3d> * wp_override = joint_path ? nullptr : ppc(ctl).waypointsFor(name());
+    const std::vector<Eigen::Vector3d> & wps_in =
+        joint_path ? no_waypoints : (wp_override ? *wp_override : pos_waypoints_);
     if(wp_override)
       mc_rtc::log::info("[{}] trial '{}' overrides waypoints: {} via-point(s)",
                         name(), ppc(ctl).activeTrial(), wps_in.size());
@@ -681,9 +711,15 @@ struct ComplianceCartesianMove : mc_control::fsm::State
     // would otherwise ignore the scale entirely and the cycle would not
     // actually speed up. Clamped to [0.1, 3.0] by the controller.
     const double sc_ = ppc(ctl).speedScale();
-    effective_duration_ = std::max({duration_ / sc_,
-                                     1.875 * total_chord / std::max(v_max_lin_ * sc_, 1e-6),
-                                     1.875 * ori_delta / std::max(v_max_ang_ * sc_, 1e-6)});
+    double max_dq = 0.0;
+    for(double d : path_dq_) max_dq = std::max(max_dq, std::abs(d));
+    const double v_joint = std::min(v_max_joint_ * sc_, 1.0);   // DirectJointMove's cap
+    if(joint_path)
+      effective_duration_ = std::max(duration_ / sc_, 1.875 * max_dq / std::max(v_joint, 1e-6));
+    else
+      effective_duration_ = std::max({duration_ / sc_,
+                                       1.875 * total_chord / std::max(v_max_lin_ * sc_, 1e-6),
+                                       1.875 * ori_delta / std::max(v_max_ang_ * sc_, 1e-6)});
 
     seg_duration_.assign(chord.size(), effective_duration_ / std::max<size_t>(1, chord.size()));
     if(total_chord > 1e-6)
@@ -752,6 +788,22 @@ struct ComplianceCartesianMove : mc_control::fsm::State
 
     ctl.solver().addTask(task_);
 
+    if(joint_path)
+    {
+      double arc = 0.0;
+      for(size_t i = 0; i + 1 < path_poses_.size(); ++i)
+        arc += (path_poses_[i + 1].translation() - path_poses_[i].translation()).norm();
+      mc_rtc::log::info(
+          "[{}] Compliant move started (joint-space path) - effective duration {:.2f}s (min {:.2f}s), "
+          "v_max={:.3f} rad/s, max |dq|={:.4f} rad, arc {:.4f} m (straight line {:.4f} m), "
+          "ori_delta={:.4f} rad | BINDS ON {} | [speed_scale {:.2f}x; configured v_max {:.3f} "
+          "min {:.2f}s]",
+          name(), effective_duration_, duration_ / sc_, v_joint, max_dq, arc, total_chord, ori_delta,
+          (1.875 * max_dq / std::max(v_joint, 1e-6) >= effective_duration_ - 1e-9) ? "v_max" : "duration",
+          sc_, v_max_joint_, duration_);
+      return;
+    }
+
     mc_rtc::log::info(
         "[{}] Compliant move started - effective duration {:.2f}s (min {:.2f}s), "
         "v_max_lin={:.3f} m/s, v_max_ang={:.3f} rad/s, path_len={:.4f} m, ori_delta={:.4f} rad, "
@@ -767,9 +819,87 @@ struct ComplianceCartesianMove : mc_control::fsm::State
         sc_, v_max_lin_, v_max_ang_, duration_);
   }
 
+  // Sample the joint-space line from the current configuration to
+  // joint_target_ (s uniform in [0, 1]) through FK. Continuous joints take
+  // the short way round and may cross +/-pi, as in DirectJointMove; limited
+  // joints go straight to their target. Returns the final pose.
+  sva::PTransformd buildJointPath(mc_control::fsm::Controller & ctl)
+  {
+    const auto & robot = ctl.robot();   // just resynced to the encoders
+    if(!robot.hasBody(ee_frame_))
+      mc_rtc::log::error_and_throw<std::runtime_error>(
+          "[{}] joint_target needs ee_frame '{}' to be a body of the robot", name(), ee_frame_);
+    rbd::MultiBodyConfig mbc = robot.mbc();
+    std::vector<unsigned int> idx(6);
+    path_q0_.assign(6, 0.0);
+    path_dq_.assign(6, 0.0);
+    for(size_t k = 0; k < 6; ++k)
+    {
+      const std::string jn = "joint_" + std::to_string(k + 1);
+      idx[k]      = robot.jointIndexByName(jn);
+      path_q0_[k] = mbc.q[idx[k]][0];
+      path_dq_[k] = isContinuous(jn) ? angDiff(joint_target_[k], path_q0_[k])
+                                     : joint_target_[k] - path_q0_[k];
+    }
+    const unsigned int b = robot.bodyIndexByName(ee_frame_);
+    const int N = 200;
+    path_poses_.clear();
+    for(int i = 0; i <= N; ++i)
+    {
+      const double s = static_cast<double>(i) / static_cast<double>(N);
+      for(size_t k = 0; k < 6; ++k) mbc.q[idx[k]][0] = path_q0_[k] + s * path_dq_[k];
+      rbd::forwardKinematics(robot.mb(), mbc);
+      path_poses_.push_back(mbc.bodyPosW[b]);
+    }
+    // Sanity check: sample 0 must be where the arm is.
+    const double off = (path_poses_.front().translation()
+                        - robot.frame(ee_frame_).position().translation()).norm();
+    if(off > 0.001)
+      mc_rtc::log::warning("[{}] joint path starts {:.4f} m from the arm's '{}' pose - FK mismatch?",
+                           name(), off, ee_frame_);
+    return path_poses_.back();
+  }
+
+  // Joint-space reference at clock time `t`, for the posture task. Each
+  // continuous joint is expressed within pi of the model's current angle:
+  // the model is resynced to the (wrapped) encoders on every pause, so a
+  // fixed unwrapped reference would read as a 2*pi error after a +/-pi
+  // crossing - the same trap JointMove's refAt() handles.
+  std::map<std::string, std::vector<double>> jointRefAt(mc_control::fsm::Controller & ctl, double t) const
+  {
+    const double s = quinticS(effective_duration_ > 1e-6 ? t / effective_duration_ : 1.0);
+    std::map<std::string, std::vector<double>> r;
+    for(size_t k = 0; k < 6; ++k)
+    {
+      const std::string jn = "joint_" + std::to_string(k + 1);
+      double v = path_q0_[k] + s * path_dq_[k];
+      if(isContinuous(jn))
+      {
+        const double cur = ctl.robot().mbc().q[ctl.robot().jointIndexByName(jn)][0];
+        v = cur + angDiff(v, cur);
+      }
+      r[jn] = {v};
+    }
+    return r;
+  }
+
   // Evaluate the moving target pose at trajectory-clock time `t`.
   sva::PTransformd targetAt(double t) const
   {
+    if(path_poses_.size() >= 2)
+    {
+      // One quintic over the whole leg, then along the FK samples.
+      const double s = quinticS(effective_duration_ > 1e-6 ? t / effective_duration_ : 1.0);
+      const double x = s * static_cast<double>(path_poses_.size() - 1);
+      const size_t i = std::min(static_cast<size_t>(x), path_poses_.size() - 2);
+      const double f = x - static_cast<double>(i);
+      const auto & a = path_poses_[i];
+      const auto & b = path_poses_[i + 1];
+      Eigen::Quaterniond qa(a.rotation());
+      Eigen::Quaterniond qb(b.rotation());
+      return sva::PTransformd(qa.slerp(f, qb).toRotationMatrix(),
+                              (1.0 - f) * a.translation() + f * b.translation());
+    }
     double acc = 0.0;
     for(size_t i = 0; i < seg_duration_.size(); ++i)
     {
@@ -1080,6 +1210,11 @@ struct ComplianceCartesianMove : mc_control::fsm::State
     if(!paused_ && !returning_) t_elapsed_ += dt_;
 
     task_->targetPose(targetAt(std::min(t_elapsed_, effective_duration_)));
+    // Joint-space path: keep the (weak) posture task on the same arc, so it
+    // never pulls the arm back toward where the leg started.
+    if(path_poses_.size() >= 2)
+      if(auto pt = ctl.getPostureTask(ctl.robot().name()))
+        pt->target(jointRefAt(ctl, std::min(t_elapsed_, effective_duration_)));
 
     // SIGN CHECK (safe under dry_run - no hardware command involved).
     // task_->compliancePose() is the ImpedanceTask's own internal target:
