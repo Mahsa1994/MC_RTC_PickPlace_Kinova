@@ -511,9 +511,11 @@ struct ComplianceCartesianMove : mc_control::fsm::State
   // decision site in run() for why the default flipped on 2026-09-07.
   bool advance_on_timeout_ = false;
 
-  // RETURN-TO-HOLD-POINT (2026-10-07). On release, drive the arm back to the
-  // pose it was heading for when contact began, THEN restart the clock -
-  // instead of rewinding the clock to wherever the push left the arm.
+  // RETURN-TO-HOLD-POINT (2026-10-07). On release, drive the arm back to
+  // where it was when contact began, THEN restart the clock - instead of
+  // rewinding the clock to wherever the push left the arm. Since 2026-12-07
+  // the hold point is the arm's own pose at the pause, not the plan's (see
+  // HOLD POINT at the pause edge in run()).
   // What the person sees: arm stops -> they move it -> they let go -> it
   // returns to where it was -> it carries on. The rewind alternative
   // silently accepts the displacement and resumes from the new spot, which
@@ -777,6 +779,33 @@ struct ComplianceCartesianMove : mc_control::fsm::State
     return waypts_.back();
   }
 
+  // Clock time, no later than t_elapsed_, whose target is nearest the pose X.
+  // Position and orientation each count as a fraction of the whole leg, so
+  // neither dominates - these legs can be mostly rotation.
+  double nearestPathTime(const sva::PTransformd & X) const
+  {
+    double len = 0.0;
+    for(size_t i = 0; i + 1 < waypts_.size(); ++i)
+      len += (waypts_[i + 1].translation() - waypts_[i].translation()).norm();
+    const double ang = sva::rotationError(waypts_.front().rotation(), waypts_.back().rotation()).norm();
+    const double len_s = std::max(len, 1e-3), ang_s = std::max(ang, 1e-3);
+    auto dist = [&](double t) {
+      const sva::PTransformd T = targetAt(t);
+      return (T.translation() - X.translation()).norm() / len_s
+             + sva::rotationError(T.rotation(), X.rotation()).norm() / ang_s;
+    };
+    double best_t = t_elapsed_, best_d = dist(t_elapsed_);
+    const int N = 400;
+    for(int i = 0; i <= N; ++i)
+    {
+      const double t = effective_duration_ * static_cast<double>(i) / static_cast<double>(N);
+      if(t >= t_elapsed_) break;
+      const double d = dist(t);
+      if(d < best_d) { best_d = d; best_t = t; }
+    }
+    return best_t;
+  }
+
   bool run(mc_control::fsm::Controller & ctl) override
   {
     // Contact gate: pause the trajectory clock while the measured wrench
@@ -877,11 +906,23 @@ struct ComplianceCartesianMove : mc_control::fsm::State
     {
       if(paused_)
       {
+        // HOLD POINT = WHERE THE ARM IS (2026-12-07). Rewind the clock to the
+        // point on the path nearest the real arm, so the frozen target - the
+        // hold point the arm returns to after the clear - is where the arm
+        // actually was, not where the plan was. At fast_2 the arm trails its
+        // plan by up to ~8 cm, and returning to the plan's pose was a
+        // catch-up jump: its own acceleration read as force and re-paused it,
+        // 18 times in ~15 s on an untouched near_fast_2 step_1_return.
+        const sva::PTransformd X_arm = ctl.realRobot().frame(ee_frame_).position();
+        const double t_plan = t_elapsed_;
+        const double behind = (X_arm.translation() - targetAt(t_plan).translation()).norm();
+        t_elapsed_ = nearestPathTime(X_arm);
         mc_rtc::log::warning(
             "[{}] CLOCK PAUSED  - triggered by {}: force {:.2f}/{:.2f} N, moment {:.2f}/{:.2f} Nm, "
-            "model-vs-real {:.4f}/{:.4f} rad. t_elapsed frozen at {:.2f}s of {:.2f}s",
+            "model-vs-real {:.4f}/{:.4f} rad. t_elapsed frozen at {:.2f}s of {:.2f}s "
+            "[hold point = arm: rewound {:.2f}s, arm was {:.3f} m off the plan]",
             name(), pause_cause_, f, contact_force_threshold_, m, m_thresh,
-            dev, dev_thresh, t_elapsed_, effective_duration_);
+            dev, dev_thresh, t_elapsed_, effective_duration_, t_plan - t_elapsed_, behind);
       }
       else
       {
@@ -907,8 +948,8 @@ struct ComplianceCartesianMove : mc_control::fsm::State
         {
           // Contact cleared: do NOT restart the clock yet. Enter the return
           // phase - the trajectory target stays frozen at targetAt(t_elapsed_),
-          // which is exactly the pose the arm was heading for when the push
-          // started, and the impedance task pulls the arm back to it. The
+          // which is where the arm was when the pause started (HOLD POINT
+          // above), and the impedance task pulls the arm back to it. The
           // clock restarts only once the arm is actually back (see below).
           // The return speed is not shaped by the quintic, but it IS bounded
           // by the bridge's delta_max clamp, and the displacement is only as
