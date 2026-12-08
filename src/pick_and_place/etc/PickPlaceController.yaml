@@ -1074,12 +1074,13 @@ states:
   step_2_far3:
     # RIGID SINCE 2026-12-07 (was ComplianceCartesianMove) - compliance moved
     # to step_1 / start_*_end, see the note in step_1. Old Cartesian target
-    # (FK of these joints): translation None, rotation None.
+    # (FK of these joints with joint_1 1.8684): translation [0.1991, 0.6715,
+    # 0.2530], rotation [2.5687, -0.1162, 2.9294].
     # min_duration + v_max keep the old planned duration at every speed
     # (min_duration / speed_scale); only at fast_2 can DirectJointMove's
     # 1.0 rad/s cap stretch it a little.
     base: DirectJointMove
-    target: [1.8684, -0.9224, 1.1084, -0.0931, 0.5311, -1.4534]
+    target: [1.7287, -0.9224, 1.1084, -0.0931, 0.5311, -1.4534]   # joint_1 99.05 deg (web app) since 2026-12-07, was 1.8684
     v_max: 0.073            # rad/s at speed_scale 1.0 - just enough that min_duration binds
     use_speed_scale: true
     profile: quintic
@@ -1089,7 +1090,7 @@ states:
     next: unload_far3
   unload_far3:
     base: DirectJointMove   # sent to the JTC in one go - see the wrist-roll note above unload_1
-    target: [1.8684, -0.9224, 1.1084, -0.0931, 0.5311, 1.5556]
+    target: [1.7287, -0.9224, 1.1084, -0.0931, 0.5311, 1.5556]   # joint_1 99.05 deg (web app) since 2026-12-07, was 1.8684
     # joint_6 = far2's captured unload angle; reached from the -1.4534
     # carry angle it is a +3.0090 rad (172.4 deg) roll, as far2
     v_max: 0.5              # rad/s peak, FIXED in every trial
@@ -1099,7 +1100,7 @@ states:
     next: step_2_far3_return
   step_2_far3_return:
     base: DirectJointMove   # sent to the JTC in one go - see the wrist-roll note above unload_1
-    target: [1.8684, -0.9224, 1.1084, -0.0931, 0.5311, -1.4534]
+    target: [1.7287, -0.9224, 1.1084, -0.0931, 0.5311, -1.4534]   # joint_1 99.05 deg (web app) since 2026-12-07, was 1.8684
     # = step_2_far3's joints
     v_max: 0.5              # rad/s peak, FIXED in every trial
     accel_fraction: 0.25    # ramp 25%, cruise at v_max, ramp 25%
@@ -1109,7 +1110,8 @@ states:
   step_1_far3_return:
     # RIGID SINCE 2026-12-07 (was ComplianceCartesianMove) - compliance moved
     # to step_1 / start_*_end, see the note in step_1. Old Cartesian target
-    # (FK of these joints): translation None, rotation None.
+    # (FK of these joints): translation [0.1287, 0.5965, 0.3472], rotation
+    # [2.7972, -0.0030, 2.9841].
     # min_duration + v_max keep the old planned duration at every speed
     # (min_duration / speed_scale); only at fast_2 can DirectJointMove's
     # 1.0 rad/s cap stretch it a little.
