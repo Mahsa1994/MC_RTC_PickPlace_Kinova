@@ -651,7 +651,8 @@ states:
   step_2:
     # RIGID SINCE 2026-12-07 (was ComplianceCartesianMove) - compliance moved
     # to step_1 / start_*_end, see the note in step_1. Old Cartesian target
-    # (FK of these joints): translation None, rotation None.
+    # (FK of these joints): translation [0.1156, 0.6659, 0.2153],
+    # rotation [2.3439, -0.1202, 3.0799].
     # min_duration + v_max keep the old planned duration at every speed
     # (min_duration / speed_scale); only at fast_2 can DirectJointMove's
     # 1.0 rad/s cap stretch it a little.
@@ -703,7 +704,8 @@ states:
   step_1_return:
     # RIGID SINCE 2026-12-07 (was ComplianceCartesianMove) - compliance moved
     # to step_1 / start_*_end, see the note in step_1. Old Cartesian target
-    # (FK of these joints): translation None, rotation None.
+    # (FK of these joints): translation [0.0341, 0.2382, 0.3696],
+    # rotation [3.0366, 0.0316, 3.0547].
     # min_duration + v_max keep the old planned duration at every speed
     # (min_duration / speed_scale); only at fast_2 can DirectJointMove's
     # 1.0 rad/s cap stretch it a little.
@@ -804,12 +806,13 @@ states:
   step_2_far1:
     # RIGID SINCE 2026-12-07 (was ComplianceCartesianMove) - compliance moved
     # to step_1 / start_*_end, see the note in step_1. Old Cartesian target
-    # (FK of these joints): translation None, rotation None.
+    # (FK of these joints with joint_1 1.8232): translation [0.1716, 0.6640, 0.2160],
+    # rotation [2.3900, -0.1685, 3.0296].
     # min_duration + v_max keep the old planned duration at every speed
     # (min_duration / speed_scale); only at fast_2 can DirectJointMove's
     # 1.0 rad/s cap stretch it a little.
     base: DirectJointMove
-    target: [1.8232, -0.9163, 1.3348, -0.0463, 0.1240, -1.4534]
+    target: [1.7287, -0.9163, 1.3348, -0.0463, 0.1240, -1.4534]   # joint_1 99.05 deg (web app) since 2026-12-07, was 1.8232
     v_max: 0.055            # rad/s at speed_scale 1.0 - just enough that min_duration binds
     use_speed_scale: true
     profile: quintic
@@ -819,7 +822,7 @@ states:
     next: unload_far1
   unload_far1:
     base: DirectJointMove   # sent to the JTC in one go - see the wrist-roll note above unload_1
-    target: [1.8232, -0.9163, 1.3348, -0.0463, 0.1240, 1.4303]
+    target: [1.7287, -0.9163, 1.3348, -0.0463, 0.1240, 1.4303]   # joint_1 99.05 deg (web app) since 2026-12-07, was 1.8232
     # joint_6 unchanged from the capture; reached from the -1.4534 carry
     # angle it is now a +2.8837 rad (165.2 deg) roll, as near's unload_1
     v_max: 0.5              # rad/s peak, FIXED in every trial
@@ -829,7 +832,7 @@ states:
     next: step_2_far1_return
   step_2_far1_return:
     base: DirectJointMove   # sent to the JTC in one go - see the wrist-roll note above unload_1
-    target: [1.8232, -0.9163, 1.3348, -0.0463, 0.1240, -1.4534]
+    target: [1.7287, -0.9163, 1.3348, -0.0463, 0.1240, -1.4534]   # joint_1 99.05 deg (web app) since 2026-12-07, was 1.8232
     # = step_2_far1's joints
     v_max: 0.5              # rad/s peak, FIXED in every trial
     accel_fraction: 0.25    # ramp 25%, cruise at v_max, ramp 25%
@@ -839,7 +842,8 @@ states:
   step_1_far1_return:
     # RIGID SINCE 2026-12-07 (was ComplianceCartesianMove) - compliance moved
     # to step_1 / start_*_end, see the note in step_1. Old Cartesian target
-    # (FK of these joints): translation None, rotation None.
+    # (FK of these joints): translation [0.0318, 0.3776, 0.3406],
+    # rotation [3.1025, -0.0011, -3.1070].
     # min_duration + v_max keep the old planned duration at every speed
     # (min_duration / speed_scale); only at fast_2 can DirectJointMove's
     # 1.0 rad/s cap stretch it a little.
@@ -937,12 +941,13 @@ states:
   step_2_far2:
     # RIGID SINCE 2026-12-07 (was ComplianceCartesianMove) - compliance moved
     # to step_1 / start_*_end, see the note in step_1. Old Cartesian target
-    # (FK of these joints): translation None, rotation None.
+    # (FK of these joints with joint_1 1.8730): translation [0.2099, 0.6641,
+    # 0.2188], rotation [2.4535, -0.2043, 3.0621].
     # min_duration + v_max keep the old planned duration at every speed
     # (min_duration / speed_scale); only at fast_2 can DirectJointMove's
     # 1.0 rad/s cap stretch it a little.
     base: DirectJointMove
-    target: [1.8730, -0.9377, 1.2502, 0.0361, 0.2409, -1.4534]
+    target: [1.7287, -0.9377, 1.2502, 0.0361, 0.2409, -1.4534]   # joint_1 99.05 deg (web app) since 2026-12-07, was 1.8730
     v_max: 0.053            # rad/s at speed_scale 1.0 - just enough that min_duration binds
     use_speed_scale: true
     profile: quintic
@@ -952,7 +957,7 @@ states:
     next: unload_far2
   unload_far2:
     base: DirectJointMove   # sent to the JTC in one go - see the wrist-roll note above unload_1
-    target: [1.8730, -0.9377, 1.2502, 0.0361, 0.2409, 1.5556]
+    target: [1.7287, -0.9377, 1.2502, 0.0361, 0.2409, 1.5556]   # joint_1 99.05 deg (web app) since 2026-12-07, was 1.8730
     # joint_6 unchanged from the capture; reached from the -1.4534 carry
     # angle it is now a +3.0090 rad (172.4 deg) roll, as near and far1
     v_max: 0.5              # rad/s peak, FIXED in every trial
@@ -962,7 +967,7 @@ states:
     next: step_2_far2_return
   step_2_far2_return:
     base: DirectJointMove   # sent to the JTC in one go - see the wrist-roll note above unload_1
-    target: [1.8730, -0.9377, 1.2502, 0.0361, 0.2409, -1.4534]
+    target: [1.7287, -0.9377, 1.2502, 0.0361, 0.2409, -1.4534]   # joint_1 99.05 deg (web app) since 2026-12-07, was 1.8730
     # = step_2_far2's joints
     v_max: 0.5              # rad/s peak, FIXED in every trial
     accel_fraction: 0.25    # ramp 25%, cruise at v_max, ramp 25%
@@ -972,7 +977,8 @@ states:
   step_1_far2_return:
     # RIGID SINCE 2026-12-07 (was ComplianceCartesianMove) - compliance moved
     # to step_1 / start_*_end, see the note in step_1. Old Cartesian target
-    # (FK of these joints): translation None, rotation None.
+    # (FK of these joints): translation [0.0309, 0.5424, 0.2828], rotation
+    # [2.9721, -0.0118, -3.0745].
     # min_duration + v_max keep the old planned duration at every speed
     # (min_duration / speed_scale); only at fast_2 can DirectJointMove's
     # 1.0 rad/s cap stretch it a little.
