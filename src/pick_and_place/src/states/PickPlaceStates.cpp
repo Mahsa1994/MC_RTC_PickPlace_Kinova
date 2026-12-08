@@ -557,6 +557,13 @@ struct ComplianceCartesianMove : mc_control::fsm::State
   double start_dwell_ = 0.0;   // s
   double dwell_left_  = 0.0;
 
+  // RETURN THRESHOLD (2026-12-07). How close the arm must get back to the
+  // hold point before the clock restarts. <= 0 uses pos_threshold, the old
+  // behaviour. Separate so pos_threshold (when the leg counts as arrived)
+  // can be tightened without also tightening the post-push return, which
+  // was tested at 2 cm.
+  double return_threshold_ = -1.0;   // m
+
   // Saved posture-task gains, restored in teardown() - see the back-off in
   // start() and the root-cause note there.
   double prev_posture_weight_    = 1.0;
@@ -593,6 +600,7 @@ struct ComplianceCartesianMove : mc_control::fsm::State
     if(config.has("return_to_hold_point"))    return_to_hold_point_    = config("return_to_hold_point");
     if(config.has("return_timeout"))          return_timeout_          = config("return_timeout");
     if(config.has("start_dwell"))             start_dwell_             = config("start_dwell");
+    if(config.has("return_threshold"))        return_threshold_        = config("return_threshold");
     if(config.has("v_max_lin"))               v_max_lin_               = config("v_max_lin");
     if(config.has("v_max_ang"))               v_max_ang_               = config("v_max_ang");
     if(config.has("v_max"))                   v_max_joint_             = config("v_max");
@@ -1201,7 +1209,7 @@ struct ComplianceCartesianMove : mc_control::fsm::State
       return_time_ += dt_;
       const double back = (ctl.realRobot().frame(ee_frame_).position().translation()
                            - targetAt(t_elapsed_).translation()).norm();
-      if(back < pos_threshold_)
+      if(back < (return_threshold_ > 0.0 ? return_threshold_ : pos_threshold_))
       {
         returning_      = false;
         return_episode_ = false;

@@ -532,6 +532,9 @@ states:
     v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
     duration: 15.0          # floor, divided by speed_scale (was min_duration)
     start_dwell: 0.3        # s still before the clock starts, contact checks off - see START DWELL in PickPlaceStates.cpp
+    pos_threshold: 0.005    # m - leg counts as arrived; was 0.02, which at fast/fast_2 ended the leg 2 cm short
+    ori_threshold: 0.02     # rad - was 0.10 (legs ended 0.03-0.08 rad off at fast)
+    return_threshold: 0.02  # m - post-push return to the hold point, unchanged from the tested 2 cm
     stiffness: 25.0
     damping: 12.0
     weight: 100.0
@@ -725,6 +728,9 @@ states:
     v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
     duration: 15.0          # floor, divided by speed_scale (was min_duration)
     start_dwell: 0.3        # s still before the clock starts, contact checks off - see START DWELL in PickPlaceStates.cpp
+    pos_threshold: 0.005    # m - leg counts as arrived; was 0.02, which at fast/fast_2 ended the leg 2 cm short
+    ori_threshold: 0.02     # rad - was 0.10 (legs ended 0.03-0.08 rad off at fast)
+    return_threshold: 0.02  # m - post-push return to the hold point, unchanged from the tested 2 cm
     stiffness: 25.0
     damping: 12.0
     weight: 100.0
@@ -778,6 +784,9 @@ states:
     v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
     duration: 15.0          # floor, divided by speed_scale (was min_duration)
     start_dwell: 0.3        # s still before the clock starts, contact checks off - see START DWELL in PickPlaceStates.cpp
+    pos_threshold: 0.005    # m - leg counts as arrived; was 0.02, which at fast/fast_2 ended the leg 2 cm short
+    ori_threshold: 0.02     # rad - was 0.10 (legs ended 0.03-0.08 rad off at fast)
+    return_threshold: 0.02  # m - post-push return to the hold point, unchanged from the tested 2 cm
     stiffness: 25.0
     damping: 12.0
     weight: 100.0
@@ -852,6 +861,9 @@ states:
     v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
     duration: 15.0          # floor, divided by speed_scale (was min_duration)
     start_dwell: 0.3        # s still before the clock starts, contact checks off - see START DWELL in PickPlaceStates.cpp
+    pos_threshold: 0.005    # m - leg counts as arrived; was 0.02, which at fast/fast_2 ended the leg 2 cm short
+    ori_threshold: 0.02     # rad - was 0.10 (legs ended 0.03-0.08 rad off at fast)
+    return_threshold: 0.02  # m - post-push return to the hold point, unchanged from the tested 2 cm
     stiffness: 25.0
     damping: 12.0
     weight: 100.0
@@ -905,6 +917,9 @@ states:
     v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
     duration: 15.0          # floor, divided by speed_scale (was min_duration)
     start_dwell: 0.3        # s still before the clock starts, contact checks off - see START DWELL in PickPlaceStates.cpp
+    pos_threshold: 0.005    # m - leg counts as arrived; was 0.02, which at fast/fast_2 ended the leg 2 cm short
+    ori_threshold: 0.02     # rad - was 0.10 (legs ended 0.03-0.08 rad off at fast)
+    return_threshold: 0.02  # m - post-push return to the hold point, unchanged from the tested 2 cm
     stiffness: 25.0
     damping: 12.0
     weight: 100.0
@@ -979,6 +994,9 @@ states:
     v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
     duration: 15.0          # floor, divided by speed_scale (was min_duration)
     start_dwell: 0.3        # s still before the clock starts, contact checks off - see START DWELL in PickPlaceStates.cpp
+    pos_threshold: 0.005    # m - leg counts as arrived; was 0.02, which at fast/fast_2 ended the leg 2 cm short
+    ori_threshold: 0.02     # rad - was 0.10 (legs ended 0.03-0.08 rad off at fast)
+    return_threshold: 0.02  # m - post-push return to the hold point, unchanged from the tested 2 cm
     stiffness: 25.0
     damping: 12.0
     weight: 100.0
@@ -1036,6 +1054,9 @@ states:
     v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
     duration: 15.0          # floor, divided by speed_scale (was min_duration)
     start_dwell: 0.3        # s still before the clock starts, contact checks off - see START DWELL in PickPlaceStates.cpp
+    pos_threshold: 0.005    # m - leg counts as arrived; was 0.02, which at fast/fast_2 ended the leg 2 cm short
+    ori_threshold: 0.02     # rad - was 0.10 (legs ended 0.03-0.08 rad off at fast)
+    return_threshold: 0.02  # m - post-push return to the hold point, unchanged from the tested 2 cm
     stiffness: 25.0
     damping: 12.0
     weight: 100.0
@@ -1110,6 +1131,9 @@ states:
     v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
     duration: 15.0          # floor, divided by speed_scale (was min_duration)
     start_dwell: 0.3        # s still before the clock starts, contact checks off - see START DWELL in PickPlaceStates.cpp
+    pos_threshold: 0.005    # m - leg counts as arrived; was 0.02, which at fast/fast_2 ended the leg 2 cm short
+    ori_threshold: 0.02     # rad - was 0.10 (legs ended 0.03-0.08 rad off at fast)
+    return_threshold: 0.02  # m - post-push return to the hold point, unchanged from the tested 2 cm
     stiffness: 25.0
     damping: 12.0
     weight: 100.0
