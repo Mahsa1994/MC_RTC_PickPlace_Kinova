@@ -529,7 +529,7 @@ states:
     # RE-CAPTURED 2026-10-14 off /joint_states, container removed.
     base: ComplianceCartesianMove
     joint_target: [1.7412, 0.1194, 2.2088, -0.0599, 0.9549, -1.4534]
-    v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
+    v_max: 0.0464           # rad/s peak at speed_scale 1.0, x speed_scale. Per chain so start <-> step_1 takes the same time on every chain (2026-12-16)
     duration: 15.0          # floor, divided by speed_scale (was min_duration)
     start_dwell: 0.3        # s still before the clock starts, contact checks off - see START DWELL in PickPlaceStates.cpp
     pos_threshold: 0.005    # m - leg counts as arrived; was 0.02, which at fast/fast_2 ended the leg 2 cm short
@@ -727,7 +727,7 @@ states:
     # COMPLIANT SINCE 2026-12-07 - see the note in step_1.
     base: ComplianceCartesianMove
     joint_target: [-3.0312, 0.1537, 2.3490, -0.1051, 0.9400, -1.4534]
-    v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
+    v_max: 0.0464           # rad/s peak at speed_scale 1.0, x speed_scale. Per chain so start <-> step_1 takes the same time on every chain (2026-12-16)
     duration: 15.0          # floor, divided by speed_scale (was min_duration)
     start_dwell: 0.3        # s still before the clock starts, contact checks off - see START DWELL in PickPlaceStates.cpp
     pos_threshold: 0.005    # m - leg counts as arrived; was 0.02, which at fast/fast_2 ended the leg 2 cm short
@@ -783,7 +783,7 @@ states:
     # COMPLIANT SINCE 2026-12-07 - see the note in step_1.
     base: ComplianceCartesianMove
     joint_target: [1.6522, -0.2699, 1.8801, -0.0026, 0.9525, -1.4534]
-    v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
+    v_max: 0.048            # rad/s peak at speed_scale 1.0, x speed_scale. Per chain so start <-> step_1 takes the same time on every chain (2026-12-16)
     duration: 15.0          # floor, divided by speed_scale (was min_duration)
     start_dwell: 0.3        # s still before the clock starts, contact checks off - see START DWELL in PickPlaceStates.cpp
     pos_threshold: 0.005    # m - leg counts as arrived; was 0.02, which at fast/fast_2 ended the leg 2 cm short
@@ -862,7 +862,7 @@ states:
     # transitions on (state, output) and this one returns to the gate
     base: ComplianceCartesianMove
     joint_target: [-3.0683, -0.2699, 1.8801, -0.0026, 0.9525, -1.4534]
-    v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
+    v_max: 0.048            # rad/s peak at speed_scale 1.0, x speed_scale. Per chain so start <-> step_1 takes the same time on every chain (2026-12-16)
     duration: 15.0          # floor, divided by speed_scale (was min_duration)
     start_dwell: 0.3        # s still before the clock starts, contact checks off - see START DWELL in PickPlaceStates.cpp
     pos_threshold: 0.005    # m - leg counts as arrived; was 0.02, which at fast/fast_2 ended the leg 2 cm short
@@ -918,7 +918,7 @@ states:
     # as captured - see the note above about NOT snapping this one
     base: ComplianceCartesianMove
     joint_target: [1.6243, -0.6464, 1.4741, 0.0037, 0.8512, -1.4534]
-    v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
+    v_max: 0.050            # rad/s peak at speed_scale 1.0, x speed_scale. Per chain so start <-> step_1 takes the same time on every chain (2026-12-16)
     duration: 15.0          # floor, divided by speed_scale (was min_duration)
     start_dwell: 0.3        # s still before the clock starts, contact checks off - see START DWELL in PickPlaceStates.cpp
     pos_threshold: 0.005    # m - leg counts as arrived; was 0.02, which at fast/fast_2 ended the leg 2 cm short
@@ -997,7 +997,7 @@ states:
     # transitions on (state, output)
     base: ComplianceCartesianMove
     joint_target: [-3.0314, -0.5614, 1.4110, -0.1049, 0.9267, -1.4534]
-    v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
+    v_max: 0.050            # rad/s peak at speed_scale 1.0, x speed_scale. Per chain so start <-> step_1 takes the same time on every chain (2026-12-16)
     duration: 15.0          # floor, divided by speed_scale (was min_duration)
     start_dwell: 0.3        # s still before the clock starts, contact checks off - see START DWELL in PickPlaceStates.cpp
     pos_threshold: 0.005    # m - leg counts as arrived; was 0.02, which at fast/fast_2 ended the leg 2 cm short
@@ -1057,7 +1057,7 @@ states:
     # start_4 with the base turned - see the note above
     base: ComplianceCartesianMove
     joint_target: [1.8014, -0.6769, 1.2161, -0.0939, 0.9141, -1.4534]
-    v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
+    v_max: 0.0445           # rad/s peak at speed_scale 1.0, x speed_scale. Per chain so start <-> step_1 takes the same time on every chain (2026-12-16)
     duration: 15.0          # floor, divided by speed_scale (was min_duration)
     start_dwell: 0.3        # s still before the clock starts, contact checks off - see START DWELL in PickPlaceStates.cpp
     pos_threshold: 0.005    # m - leg counts as arrived; was 0.02, which at fast/fast_2 ended the leg 2 cm short
@@ -1136,7 +1136,7 @@ states:
     # transitions on (state, output)
     base: ComplianceCartesianMove
     joint_target: [-3.0339, -0.6769, 1.2161, -0.0939, 0.9141, -1.4534]
-    v_max: 0.05             # rad/s peak at speed_scale 1.0, multiplied by it (as before)
+    v_max: 0.0445           # rad/s peak at speed_scale 1.0, x speed_scale. Per chain so start <-> step_1 takes the same time on every chain (2026-12-16)
     duration: 15.0          # floor, divided by speed_scale (was min_duration)
     start_dwell: 0.3        # s still before the clock starts, contact checks off - see START DWELL in PickPlaceStates.cpp
     pos_threshold: 0.005    # m - leg counts as arrived; was 0.02, which at fast/fast_2 ended the leg 2 cm short
