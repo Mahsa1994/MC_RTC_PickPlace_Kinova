@@ -84,7 +84,10 @@ trials:
   #
   # The two factors are independent and compose cleanly:
   #   entry:        which chain to run  -> start_1 / start_2 / start_3 / start_4
-  #   speed_scale:  how fast to run it  -> 2.6 / 4.2 / 13.0 / 16.0
+  #   speed_scale:  how fast to run it  -> 2.6 / 4.2 / 10.0 / 16.0
+  #                 (fast 13 -> 10 on 2026-12-16: at 13 it felt the same as
+  #                 fast_2 on near/far1/far2. Changed on all four chains so the
+  #                 start <-> step_1 leg time stays equal across proximity.)
   #                 (slow/base/fast x1.3 again on 2026-11-11 from 2.0 / 3.2 /
   #                 10.0; fast_2 left at 16 - at 20.8 the base turns would
   #                 peak at 1.04 rad/s, on the QP joint-speed cap.)
@@ -130,7 +133,7 @@ trials:
     speed_scale: 4.2
     entry: start_1
   near_fast:
-    speed_scale: 13.0
+    speed_scale: 10.0   # was 13.0 - felt the same as fast_2 (2026-12-16)
     entry: start_1
   near_fast_2:
     speed_scale: 16.0
@@ -144,7 +147,7 @@ trials:
     speed_scale: 4.2
     entry: start_2
   far1_fast:
-    speed_scale: 13.0
+    speed_scale: 10.0   # was 13.0 - felt the same as fast_2 (2026-12-16)
     entry: start_2
   far1_fast_2:
     speed_scale: 16.0
@@ -158,7 +161,7 @@ trials:
     speed_scale: 4.2
     entry: start_3
   far2_fast:
-    speed_scale: 13.0
+    speed_scale: 10.0   # was 13.0 - felt the same as fast_2 (2026-12-16)
     entry: start_3
   far2_fast_2:
     speed_scale: 16.0
@@ -172,7 +175,7 @@ trials:
     speed_scale: 4.2
     entry: start_4
   far3_fast:
-    speed_scale: 13.0
+    speed_scale: 10.0   # was 13.0 - felt the same as fast_2 (2026-12-16)
     entry: start_4
   far3_fast_2:
     speed_scale: 16.0
