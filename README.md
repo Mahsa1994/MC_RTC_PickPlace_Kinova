@@ -1,6 +1,6 @@
 # MC_RTC_PickPlace_Kinova
 
-Master's project (FRQNT, see `FRQNT_Proposal.pdf`): a Kinova Gen3 (6DOF)
+Master's project: a Kinova Gen3 (6DOF)
 runs a collaborative pick-and-place task under mc_rtc, and will adapt its
 motion to the participant's inferred emotional state and comfort.
 The robot side runs real trials across distance and speed conditions, and
@@ -75,7 +75,8 @@ ros2 topic pub --once /trial_config std_msgs/msg/String "data: 'far1_base'"
 **Before every live run (`dry_run: False`)**
 
 - An operator must be at the E-stop. No exceptions.
-- Launch with `joint_6` away from ±π (see the startup QP failure below).
+- Jog the arm to the start pose before launching. `joint_4` and `joint_6` must
+  not be near ±π (180°) - see the startup QP failure below.
 - Don't launch the Kortex driver separately - the launch file already does.
 
 **Other launch files** (not used in recent testing)
@@ -121,27 +122,69 @@ log line states both conditions.
 
 ```
 TrialGate -> start_N -> step_1* -> step_2* -> unload* -> step_2*_return -> step_1*_return -> start_N_end -> TrialGate
-             joint      joint      COMPLIANT  joint       joint             COMPLIANT          joint
+             joint      COMPLIANT  joint      joint       joint             joint              COMPLIANT
 ```
 
-- **`step_2*` / `step_1*_return`** (participant-facing traverse, both
-  directions): `ComplianceCartesianMove`, tracked with an `ImpedanceTask`.
+- **`step_1*` / `start_N_end`** (start <-> step_1, the legs that pass closest
+  to the participant): `ComplianceCartesianMove` with `joint_target:`. It
+  follows the same joint-space arc and timing as a joint move, tracked with
+  an `ImpedanceTask`. Since 2026-12-07; before that the compliant legs were
+  `step_2*` / `step_1*_return`, which false-paused at fast speeds.
 - **All other legs**: `DirectJointMove`. The whole trajectory is planned up
   front and sent to the joint trajectory controller in one go. They are
   rigid (no compliance), though the wrench estimate keeps running.
+  `step_2*` / `step_1*_return` keep their old planned durations
+  (`min_duration`); at fast_2 the 1.0 rad/s cap stretches near and far3
+  slightly and logs a `capped at 1.0` error line.
 - **Unload** is a wrist roll that tips the container, at a fixed 0.5 rad/s
   in every trial. The carry wrist angle is `joint_6 = -1.4534` everywhere.
 - `HoldCurrent` (not in the cycle): holds the current pose under compliance,
   for push tests.
 
+### Speeds and timing (for reporting)
+
+- **Leg time** is set by the joint that turns the most:
+  `T = max(duration / speed_scale, 1.875 x biggest joint move / (v_max x speed_scale))`,
+  with joint speed capped at 1.0 rad/s. 1.875 is the peak/average ratio of the
+  smooth (quintic) profile. Example, `near_base` start -> step_1: the base
+  turns 1.511 rad at most 0.05 x 4.2 = 0.21 rad/s, so T = 1.875 x 1.511 / 0.21 =
+  13.49 s. Each leg logs this as `effective duration`.
+- **Peak joint speed on the compliant legs**: 0.13 / 0.21 / 0.65 / 0.80 rad/s
+  (slow / base / fast / fast_2).
+- **Tool speeds (m/s)** are not computed by the controller. They come from
+  forward kinematics (`src/kinova_6dof.urdf`, `tool_frame`) along each planned
+  leg: path length / T = mean, fastest step = peak (about 1.9x mean).
+- These are **planned** values. At fast / fast_2 the compliant legs lag the
+  plan by up to 15-18 cm mid-leg and finish about 0.3 s late; one check
+  (`far3_fast_2`, `start_4_end`) came out about 10% under plan.
+
+Compliant leg start <-> step_1 (each direction, plus a 0.3 s still start).
+Cells are leg time / peak tool speed:
+
+| Chain | Path | slow | base | fast | fast_2 |
+|---|---|---|---|---|---|
+| near | 0.33 m | 21.8 s / 0.03 m/s | 13.5 s / 0.05 m/s | 4.4 s / 0.14 m/s | 3.5 s / 0.17 m/s |
+| far1 | 0.59 m | 22.5 s / 0.05 m/s | 14.0 s / 0.08 m/s | 4.5 s / 0.25 m/s | 3.7 s / 0.30 m/s |
+| far2 | 0.88 m | 23.5 s / 0.07 m/s | 14.5 s / 0.11 m/s | 4.7 s / 0.35 m/s | 3.8 s / 0.43 m/s |
+| far3 | 0.88 m | 20.9 s / 0.08 m/s | 12.9 s / 0.13 m/s | 4.2 s / 0.40 m/s | 3.4 s / 0.49 m/s |
+
+- Same time per mode on every chain (the base turn sets it), so farther
+  chains move the tool faster.
+- Rigid leg step_1 <-> step_2 peaks at fast_2: near 0.48, far1 0.36,
+  far2 0.25, far3 0.36 m/s.
+- Unload roll: 7.7-8.0 s in every mode.
+- Full cycle (start to start, no pauses): about 80 / 56 / 29 / 27 s on
+  near, far1 and far2; 66 / 47 / 27 / 25 s on far3.
+
 ### Contact handling (compliant legs)
 
 | Step | What happens | Log line |
 |---|---|---|
+| Start | The arm holds still for `start_dwell` (0.3 s) with contact checks off, then the clock starts. Stops the force ringing left by a fast rigid leg from reading as contact | `start dwell over` |
 | Pause | Force > `contact_force_threshold` (2.0 N), moment > `contact_moment_threshold` (2.0 Nm), or model-vs-real divergence > `divergence_pause` | `CLOCK PAUSED` |
 | Hold | The trajectory clock stops; the model is resynced to the encoders every tick, so the arm **holds** (moves only a few mm) rather than yields | `PAUSED - contact` |
 | Clear | Wrench stays below threshold for `clear_hold_time` (0.3 s) | `CONTACT CLEARED - returning ...` |
-| Resume | The arm returns to the point where it paused, then continues | `Back at the hold point ... CLOCK RESUMED` |
+| Resume | The arm returns to where it was when the pause started (its nearest point on the path), then continues | `Back at the hold point ... CLOCK RESUMED` |
 
 The bridge deadband (4.5 N) is above the 2.0 N threshold, so in practice
 **a push must read over 4.5 N** to pause the arm. A firm 10 N push reads
@@ -185,6 +228,11 @@ torques in `kortex_mc_rtc_bridge_impedance.cpp`:
   start are `REFUSED`.
 - **Stall guard** (streamed legs): pauses the clock when the model outruns
   the arm, and resumes once the arm catches up.
+- **Return timeout** (compliant legs, `return_timeout`, 10 s): if the arm
+  can't get back to its hold point within 10 s of the clear, re-pauses
+  included, it carries on from where it is (`Could NOT return to the hold
+  point`). Before 2026-12-07 the timer restarted on every re-pause, so the
+  arm could stay stuck until freed by hand.
 - **`FORCED ADVANCE`**: a compliant leg that times out still moves on, but
   logs this tag so the trial can be found and checked afterwards.
 
@@ -199,7 +247,25 @@ torques in `kortex_mc_rtc_bridge_impedance.cpp`:
   around each compliant leg's peak speed, so a push mid-leg may go
   undetected. This confounds the speed factor with compliance. Options:
   read the Bota sensor, widen `qd_gate_high`, or scale the threshold with
-  speed.
+  speed. Seen 2026-12-07 (far3_fast_2, `start_4_end`): an accidental touch
+  on the upper arm (not the wrist) read 24 N before the gate and 0.00 after
+  it at 0.82 rad/s; the arm went on ~25 cm and paused only ~0.7 s later as
+  it slowed. A wrist touch at full fast_2 speed is not yet tested.
+- [ ] **Stuck after a false pause at fast_2** (seen 2026-12-07, `near_fast_2`,
+  `step_1_return`, untouched). The arm lagged its reference by ~8 cm, the
+  force channel fired on the arm's own acceleration, and the "hold point"
+  it returns to is the reference, not where the arm was. Each attempt to
+  catch up re-triggered the pause (18 times in ~15 s). The hold point is now
+  the arm's own pose when the pause starts (tested 2026-12-07: no more
+  catch-up jumps), but the leg still crawled: 30 false pauses in ~20 s,
+  because the near chain reads 3.2-4.4 N with the arm standing still. Each
+  hold also let the arm sag a few mm; once it was over 2 cm off the path,
+  the lift back re-triggered the pause and it stayed stuck until pushed.
+  A 10 s return timeout now ends each stuck episode (tested: it fired after
+  10.4 s), but on near_fast_2 the arm fell straight back into the loop:
+  51 pauses, `step_1_return` took ~39 s instead of 1.66 s and still needed a
+  hand. near_fast: 2-3 short false stops per run. **near_fast_2 is not
+  usable with the joint-torque estimate.** The real fix is the Bota.
 - [ ] **Hold vs yield.** While paused the arm holds still (~7 mm under a
   17 N push). Decide whether it should visibly give way instead.
 - [ ] **Joint legs are rigid.** Contact is only acted on during the two
@@ -212,22 +278,26 @@ torques in `kortex_mc_rtc_bridge_impedance.cpp`:
   end-effector.
 - The moment sign was never checked (pausing uses magnitudes only).
 
-**Testing still to do with λ² = 0.05 and deadband 4.5 N**
+**Testing with the compliant start <-> step_1 legs (since 2026-12-07)**
 
-- [ ] Pushes at fast and fast_2.
-- [ ] Push in `step_1_far3_return`.
-- [ ] Untouched runs on near, far1 and far2 (only far3 is verified).
+Tested: near at base (push), near_fast_2 untouched (clean), near_fast and
+far2_fast (push in `step_1*`), far3_fast (push in both compliant legs),
+far3_fast_2 (push in `step_1_far3`). Every push paused, cleared, returned
+and resumed; pushes were firm (10-38 N).
 
-Tested so far: untouched far3 + fast_2 (no false pause); push in
-`step_2_far3` at base (paused, cleared, returned, resumed). Pushes in both
-far1 compliant legs also paused correctly, but that was before the λ² change.
+- [ ] far1 at any speed.
+- [ ] A light (~10 N or less) push at fast_2: the lightest push that still
+  stops the arm at speed is unknown.
+- [x] `start_dwell` (0.3 s): far3_fast_2 no longer pauses at t = 0 of
+  `start_4_end` (2026-12-07).
 
 **Other**
 
 - **Startup QP failure.** A single `QP failed to run()` right after launch
   stops the controller for good. The `[TrialGate] waiting` line never
-  appears and `/trial_config` does nothing. So far seen only with
-  `joint_6` near ±π. Recovery: relaunch with `joint_6` elsewhere.
+  appears and `/trial_config` does nothing. Seen every time `joint_4` or
+  `joint_6` was near ±π at launch (`joint_6` at 3.04-3.06, `joint_4` at
+  3.132). Recovery: Ctrl-C, jog the arm to the start pose, relaunch.
 - **`waypoints:` stop the arm** at every via-point (each segment has its own
   quintic). Use `targets:` only until the profile is reworked.
 
@@ -245,10 +315,11 @@ far1 compliant legs also paused correctly, but that was before the λ² change.
 - **Capture poses from mc_rtc logs, not the Kinova web app.** The web app
   reports the tool pose at a different reference point.
 - **Grep the session log for:** `CLOCK PAUSED`, `CONTACT CLEARED`,
-  `CLOCK RESUMED`, `FORCED ADVANCE`, `SAFETY GATE`, `ABORTED`, `REFUSED`,
-  `QP failed`.
-- When tuning a threshold, check it against **far3 + fast_2** (worst case),
-  not one slow or near-chain log.
+  `CLOCK RESUMED`, `Could NOT return`, `FORCED ADVANCE`, `SAFETY GATE`,
+  `ABORTED`, `REFUSED`, `QP failed`.
+- When tuning a threshold, check it against **far3 + fast_2** (largest
+  untouched residual) and **near + fast_2** (fastest compliant leg), not one
+  slow log.
 
 ---
 
