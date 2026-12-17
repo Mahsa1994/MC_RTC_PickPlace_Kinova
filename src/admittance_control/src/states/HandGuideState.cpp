@@ -44,13 +44,33 @@
 // ~13 1/s; in logged episodes K reached 250-1300 Nm/rad (loop gain 10-40 1/s),
 // largest at low poses where the grip has the longest lever arm about the
 // shoulder/elbow. Grip stiffness is unknowable in advance, so:
-//   * oscDamping: per joint, watch the 0.8-3 Hz band of the commanded
-//     velocity; when it exceeds oscOnset AND that band signal has reversed
-//     sign at least twice within oscWindow (a real oscillation, not the
-//     single lobe a push or wrist twist produces), scale that joint's
-//     admittance down (to oscMinScale at oscFull). Per joint so a shoulder/
-//     elbow oscillation doesn't make the wrist heavy. Reduction is immediate;
-//     recovery is a first-order rise (oscRelease).
+//   * oscDamping: per joint, watch the oscBandLo-oscBandHi band (default
+//     1-8 Hz) of the PRE-LAG commanded velocity admittance*scale*w*tau (the
+//     instability index of Dimeas & Aspragathos / Ferraguti et al.: energy
+//     above the band of intended human motion). Pre-lag so that raising the
+//     virtual inertia below cannot hide the oscillation from its own
+//     detector. A joint counts as oscillating when that level exceeds
+//     oscOnset AND the band signal has reversed sign twice (outside
+//     +-oscReversalBand) within oscWindow - a real oscillation, not the
+//     single lobe of a push or a deliberate change of direction.
+//     oscMode "inertia" (default): raise that joint's velocityTau (virtual
+//     inertia) towards oscMaxTau, keeping admittance, i.e. the speed per Nm
+//     of steady push, unchanged - the literature finds inertia adaptation
+//     costs the operator far less effort than added damping, which is what
+//     cutting admittance amounts to. oscMode "gain": the previous behaviour,
+//     scale admittance down to oscMinScale. Both act immediately and recover
+//     with a first-order release (oscRelease); the slow release also limits
+//     the energy a falling virtual inertia can inject.
+//     Thresholds tuned on the 2026-12-17 logs: ~1% false triggers in normal
+//     guiding, ~80% of a 4.4 Hz grip/zero-lag shake detected.
+//
+// Hold/guide: instead of a hard HOLD<->GUIDE switch (which chattered at
+// 0.4-1 Hz when max|tau| sat between the thresholds), the torque input is
+// multiplied by a smooth gate w = 0.5*(1 + tanh((max|tau| - c) / s)) with
+// c = (holdTorque + guideTorque)/2 and s = (guideTorque - holdTorque)/6, so
+// w ~= 0.0025 at holdTorque and ~= 0.9975 at guideTorque with no jump in
+// between. "HOLD" (freeze at the coasted-to pose) latches once w < 0.05 and
+// the commanded velocity has settled.
 struct HandGuideState : mc_control::fsm::State
 {
   void configure(const mc_rtc::Configuration & config) override
@@ -72,6 +92,16 @@ struct HandGuideState : mc_control::fsm::State
     config("oscRelease", oscRelease_);
     config("oscReversalBand", oscReversalBand_);
     config("oscWindow", oscWindow_);
+    config("oscBandLo", oscBandLo_);
+    config("oscBandHi", oscBandHi_);
+    config("oscMaxTau", oscMaxTau_);
+    if(config.has("oscMode"))
+    {
+      const std::string m = config("oscMode");
+      if(m == "inertia") { oscInertia_ = true; }
+      else if(m == "gain") { oscInertia_ = false; }
+      else { mc_rtc::log::error("[HandGuideState] oscMode must be 'inertia' or 'gain', got '{}'", m); }
+    }
     if(config.has("admittance"))
     {
       std::vector<double> a = config("admittance");
@@ -107,6 +137,8 @@ struct HandGuideState : mc_control::fsm::State
     oscScale_.setOnes();
     oscSign_.setZero();
     oscCross_.setConstant(-1e9);
+    oscTau_.setConstant(velocityTau_);
+    blendW_ = 0.0;
     elapsed_ = 0.0;
 
     fd_ = std::make_unique<rbd::ForwardDynamics>(mb);
@@ -129,14 +161,15 @@ struct HandGuideState : mc_control::fsm::State
     ctl.gui()->addElement({"Control"},
         mc_rtc::gui::Button("Stop Hand-Guiding", [this]() { stopRequested_ = true; }),
         mc_rtc::gui::Label("Guide state", [this]() {
-          return holding_ ? std::string("HOLD (latched)") : std::string("GUIDING");
+          if(wasSettled_) { return std::string("HOLD (latched)"); }
+          return fmt::format("{} (w={:.2f})", holding_ ? "SETTLING" : "GUIDING", blendW_);
         }),
         mc_rtc::gui::NumberInput("max |tau_ext| (Nm)",
             [this]() { return tauNorm_; }, [](double) {}),
-        mc_rtc::gui::NumberInput("hold when max|tau| below",
-            [this]() { return hold_torque_; }, [this](double v) { hold_torque_ = v; }),
-        mc_rtc::gui::NumberInput("guide when max|tau| above",
-            [this]() { return guide_torque_; }, [this](double v) { guide_torque_ = v; }),
+        mc_rtc::gui::NumberInput("blend: w~0 at max|tau| (Nm)",
+            [this]() { return hold_torque_; }, [this](double v) { hold_torque_ = std::max(0.0, v); }),
+        mc_rtc::gui::NumberInput("blend: w~1 at max|tau| (Nm)",
+            [this]() { return guide_torque_; }, [this](double v) { guide_torque_ = std::max(0.0, v); }),
         mc_rtc::gui::ArrayInput("joint admittance (rad/s per Nm)", jointNames_,
             [this]() -> const Eigen::Matrix<double, 6, 1> & { return admittance_; },
             [this](const Eigen::Matrix<double, 6, 1> & v) { admittance_ = v; }),
@@ -151,11 +184,18 @@ struct HandGuideState : mc_control::fsm::State
             [](const Eigen::Matrix<double, 6, 1> &) {}),
         mc_rtc::gui::Checkbox("oscillation damping", [this]() { return oscDamping_; },
             [this]() { oscDamping_ = !oscDamping_; }),
-        mc_rtc::gui::ArrayInput("osc level (rad/s, 0.8-3 Hz)", jointNames_,
+        mc_rtc::gui::Checkbox("osc: add inertia (off = cut gain)", [this]() { return oscInertia_; },
+            [this]() { oscInertia_ = !oscInertia_; }),
+        mc_rtc::gui::NumberInput("osc: max velocity lag tau (s)",
+            [this]() { return oscMaxTau_; }, [this](double v) { oscMaxTau_ = std::max(0.0, v); }),
+        mc_rtc::gui::ArrayInput("osc level (rad/s, band)", jointNames_,
             [this]() -> const Eigen::Matrix<double, 6, 1> & { return oscLevel_; },
             [](const Eigen::Matrix<double, 6, 1> &) {}),
         mc_rtc::gui::ArrayInput("osc admittance scale (applied)", jointNames_,
             [this]() -> const Eigen::Matrix<double, 6, 1> & { return oscScale_; },
+            [](const Eigen::Matrix<double, 6, 1> &) {}),
+        mc_rtc::gui::ArrayInput("velocity lag tau (applied, s)", jointNames_,
+            [this]() -> const Eigen::Matrix<double, 6, 1> & { return oscTau_; },
             [](const Eigen::Matrix<double, 6, 1> &) {}),
         mc_rtc::gui::NumberInput("posture stiffness",
             [this]() { return stiffness_; },
@@ -171,9 +211,12 @@ struct HandGuideState : mc_control::fsm::State
     ctl.logger().addLogEntry("HandGuide_H_diag", this, [this]() -> const Eigen::Matrix<double, 6, 1> & { return hDiag_; });
     ctl.logger().addLogEntry("HandGuide_osc_level", this, [this]() -> const Eigen::Matrix<double, 6, 1> & { return oscLevel_; });
     ctl.logger().addLogEntry("HandGuide_osc_scale", this, [this]() -> const Eigen::Matrix<double, 6, 1> & { return oscScale_; });
+    ctl.logger().addLogEntry("HandGuide_osc_tau", this, [this]() -> const Eigen::Matrix<double, 6, 1> & { return oscTau_; });
+    ctl.logger().addLogEntry("HandGuide_blend", this, [this]() { return blendW_; });
 
-    mc_rtc::log::success("[HandGuideState] Active (K={}, D={}, w={}, maxVel={} rad/s, velTau={} s, inertiaScaling={}, oscDamping={}) - push the arm!",
-                         stiffness_, damping_, weight_, maxJointVel_, velocityTau_, inertiaScaling_, oscDamping_);
+    mc_rtc::log::success("[HandGuideState] Active (K={}, D={}, w={}, maxVel={} rad/s, velTau={} s, inertiaScaling={}, oscDamping={} mode={} band={}-{} Hz maxTau={} s, blend {}..{} Nm) - push the arm!",
+                         stiffness_, damping_, weight_, maxJointVel_, velocityTau_, inertiaScaling_, oscDamping_,
+                         oscInertia_ ? "inertia" : "gain", oscBandLo_, oscBandHi_, oscMaxTau_, hold_torque_, guide_torque_);
     mc_rtc::log::info("[HandGuideState] H_ref diag at stance: [{:.3f}, {:.3f}, {:.3f}, {:.3f}, {:.3f}, {:.3f}]",
                       hRef_[0], hRef_[1], hRef_[2], hRef_[3], hRef_[4], hRef_[5]);
   }
@@ -184,19 +227,17 @@ struct HandGuideState : mc_control::fsm::State
     tau_ = ctl.datastore().get<Eigen::VectorXd>("KHG::tau_ext", zero);
     tauNorm_ = tau_.size() > 0 ? tau_.cwiseAbs().maxCoeff() : 0.0;
 
-    // Single global hold/guide switch with hysteresis so the boundary doesn't chatter.
-    if(holding_)
+    // Smooth hold/guide gate (see header): no hard switch, so nothing to chatter.
     {
-      if(tauNorm_ > guide_torque_)
+      const double lo = std::min(hold_torque_, guide_torque_), hi = std::max(hold_torque_, guide_torque_);
+      const double c = 0.5 * (lo + hi), s = std::max((hi - lo) / 6.0, 1e-3);
+      blendW_ = 0.5 * (1.0 + std::tanh((tauNorm_ - c) / s));
+      const bool wasHolding = holding_;
+      holding_ = blendW_ < 0.05;
+      if(wasHolding != holding_)
       {
-        holding_ = false;
-        mc_rtc::log::info("[HandGuideState] GUIDING (max|tau|={:.2f} Nm)", tauNorm_);
+        mc_rtc::log::info("[HandGuideState] {} (max|tau|={:.2f} Nm, w={:.3f})", holding_ ? "releasing" : "GUIDING", tauNorm_, blendW_);
       }
-    }
-    else if(tauNorm_ < hold_torque_)
-    {
-      holding_ = true;
-      mc_rtc::log::info("[HandGuideState] HOLD latched (max|tau|={:.2f} Nm)", tauNorm_);
     }
 
     const auto & mb = ctl.robot().mb();
@@ -215,18 +256,26 @@ struct HandGuideState : mc_control::fsm::State
     }
     else { inertiaScale_.setOnes(); }
 
-    // Oscillation detector on last tick's commanded velocity, per joint:
-    // band-pass ~0.8-3 Hz (LP 0.05 s minus LP 0.3 s), mean power over
-    // ~0.5 s. Calm guiding stays below ~0.02 rad/s; grip-induced oscillation
-    // runs 0.04-0.11 rad/s. The start of a push also crosses the threshold
-    // but only as one lobe, so a joint only counts as oscillating once its
-    // band signal has flipped sign (outside +-oscReversalBand) twice within
-    // oscWindow.
+    // Pre-lag commanded velocity (no oscillation adaptation applied): the
+    // signal the detector watches and, in inertia mode, the lag's input.
+    Eigen::Matrix<double, 6, 1> qdIn;
+    for(int j = 0; j < 6; ++j)
+    {
+      qdIn[j] = std::clamp(admittance_[j] * inertiaScale_[j] * blendW_ * tau_[j], -maxJointVel_, maxJointVel_);
+    }
+
+    // Oscillation detector, per joint: band-pass oscBandLo-oscBandHi
+    // (LP 1/(2 pi hi) minus LP 1/(2 pi lo)), mean power over ~0.5 s. The start
+    // of a push also crosses the threshold but only as one lobe, so a joint
+    // only counts as oscillating once its band signal has flipped sign
+    // (outside +-oscReversalBand) twice within oscWindow.
     {
       elapsed_ += dt;
-      const double aFast = dt / (0.05 + dt), aSlow = dt / (0.3 + dt), aPow = dt / (0.5 + dt);
-      oscBp_ += aFast * (qdot_f_ - oscBp_);
-      oscLo_ += aSlow * (qdot_f_ - oscLo_);
+      const double tF = 1.0 / (2.0 * M_PI * std::max(oscBandHi_, 0.1));
+      const double tS = 1.0 / (2.0 * M_PI * std::max(std::min(oscBandLo_, oscBandHi_), 0.05));
+      const double aFast = dt / (tF + dt), aSlow = dt / (tS + dt), aPow = dt / (0.5 + dt);
+      oscBp_ += aFast * (qdIn - oscBp_);
+      oscLo_ += aSlow * (qdIn - oscLo_);
       const Eigen::Matrix<double, 6, 1> band = oscBp_ - oscLo_;
       oscPow_ += aPow * (band.cwiseAbs2() - oscPow_);
       oscLevel_ = oscPow_.cwiseSqrt();
@@ -240,25 +289,30 @@ struct HandGuideState : mc_control::fsm::State
           oscSign_[j] = s;
         }
         const bool oscillating = elapsed_ - oscCross_(j, 0) < oscWindow_;
-        double target = 1.0;
+        double x = 0.0;  // 0 = calm, 1 = full adaptation
         if(oscDamping_ && oscillating && oscFull_ > oscOnset_)
         {
-          const double x = std::clamp((oscLevel_[j] - oscOnset_) / (oscFull_ - oscOnset_), 0.0, 1.0);
-          target = 1.0 - x * (1.0 - oscMinScale_);
+          x = std::clamp((oscLevel_[j] - oscOnset_) / (oscFull_ - oscOnset_), 0.0, 1.0);
         }
-        if(target < oscScale_[j]) { oscScale_[j] = target; }
-        else { oscScale_[j] += rel * (target - oscScale_[j]); }
+        // Gain mode: scale admittance down (immediate drop, slow recovery).
+        const double scaleTarget = oscInertia_ ? 1.0 : 1.0 - x * (1.0 - oscMinScale_);
+        if(scaleTarget < oscScale_[j]) { oscScale_[j] = scaleTarget; }
+        else { oscScale_[j] += rel * (scaleTarget - oscScale_[j]); }
+        // Inertia mode: raise the virtual inertia (immediate rise, slow decay).
+        const double tauBase = std::max(velocityTau_, 0.0);
+        const double tauTarget = oscInertia_ ? tauBase + x * std::max(oscMaxTau_ - tauBase, 0.0) : tauBase;
+        if(tauTarget > oscTau_[j]) { oscTau_[j] = tauTarget; }
+        else { oscTau_[j] += rel * (tauTarget - oscTau_[j]); }
       }
     }
 
-    // Same law in both modes: HOLD just drives the torque input to zero so the
-    // commanded velocity decays through the lag instead of stopping dead.
-    const double lag = velocityTau_ > 0.0 ? dt / (velocityTau_ + dt) : 1.0;
+    // Same law in both modes: below the gate the torque input fades to zero
+    // so the commanded velocity decays through the lag instead of stopping dead.
     for(size_t i = 0; i < jointNames_.size(); ++i)
     {
       const int ii = static_cast<int>(i);
-      const double tau_in = holding_ ? 0.0 : tau_[ii];
-      const double qd_raw = std::clamp(admittance_[ii] * inertiaScale_[ii] * oscScale_[ii] * tau_in, -maxJointVel_, maxJointVel_);
+      const double lag = oscTau_[ii] > 0.0 ? dt / (oscTau_[ii] + dt) : 1.0;
+      const double qd_raw = std::clamp(qdIn[ii] * oscScale_[ii], -maxJointVel_, maxJointVel_);
       qdot_f_[ii] += lag * (qd_raw - qdot_f_[ii]);
       qdot_des_[dofIdx_[i]] = qdot_f_[ii];
     }
@@ -331,8 +385,14 @@ private:
   double oscMinScale_ = 0.25;
   double oscRelease_  = 2.0;   // s; recovery time constant back to full admittance
   double oscReversalBand_ = 0.015; // rad/s; band signal must leave +-this to count a sign flip
-  double oscWindow_   = 1.5;   // s; two sign flips within this = oscillating
+  double oscWindow_   = 0.5;   // s; two sign flips within this = oscillating
+  double oscBandLo_   = 1.0;   // Hz; detector band (pre-lag commanded velocity)
+  double oscBandHi_   = 8.0;   // Hz
+  bool   oscInertia_  = true;  // true: raise velocityTau (virtual inertia); false: cut admittance
+  double oscMaxTau_   = 0.5;   // s; velocityTau reached at full oscillation (inertia mode)
+  double blendW_      = 0.0;   // smooth hold/guide gate, 0..1
   double elapsed_     = 0.0;
+  Eigen::Matrix<double, 6, 1> oscTau_ = Eigen::Matrix<double, 6, 1>::Constant(0.15); // applied velocityTau per joint
   Eigen::Matrix<double, 6, 1> oscLevel_ = Eigen::Matrix<double, 6, 1>::Zero();
   Eigen::Matrix<double, 6, 1> oscScale_ = Eigen::Matrix<double, 6, 1>::Ones();
   Eigen::Matrix<double, 6, 1> oscSign_  = Eigen::Matrix<double, 6, 1>::Zero();

@@ -57,6 +57,9 @@ states:
     # see smaller torques for the same hand force, so they get more admittance.
     admittance: [0.05, 0.05, 0.05, 0.08, 0.08, 0.08]
     maxJointVel: 0.5
+    # Smooth hold/guide gate (tanh): torque input weight w ~= 0 at holdTorque
+    # and ~= 1 at guideTorque (max |tau_ext| over joints), continuous between.
+    # HOLD (freeze in place) latches once w < 0.05 and the arm has settled.
     holdTorque: 0.3
     guideTorque: 1.5
     stiffness: 100.0
@@ -69,18 +72,26 @@ states:
     inertiaScaling: true
     inertiaScaleMin: 0.15
     inertiaScaleMax: 1.0
-    # Grip-induced 1-2 Hz oscillation (worst at low poses, see
-    # HandGuideState.cpp header): per joint, scale admittance down when the
-    # 0.8-3 Hz band RMS of its commanded velocity exceeds oscOnset and has
-    # reversed sign twice within oscWindow, reaching oscMinScale at oscFull;
-    # recover over oscRelease seconds.
+    # Oscillation damping (see HandGuideState.cpp header): per joint, when the
+    # oscBandLo-oscBandHi band RMS of the pre-lag commanded velocity exceeds
+    # oscOnset and has reversed sign twice within oscWindow, adapt - fully at
+    # oscFull - and recover over oscRelease seconds.
+    #   oscMode inertia: raise that joint's velocityTau towards oscMaxTau
+    #                    (virtual inertia; speed per Nm unchanged)
+    #   oscMode gain:    scale its admittance down to oscMinScale (old behaviour)
+    # Thresholds tuned on the 2026-12-17 logs (~1% false triggers in normal
+    # guiding, ~80% of a 4.4 Hz shake detected).
     oscDamping: true
-    oscOnset: 0.025
-    oscFull: 0.05
+    oscMode: inertia
+    oscBandLo: 1.0
+    oscBandHi: 8.0
+    oscOnset: 0.03
+    oscFull: 0.06
+    oscMaxTau: 0.5
     oscMinScale: 0.25
     oscRelease: 2.0
-    oscReversalBand: 0.015
-    oscWindow: 1.5
+    oscReversalBand: 0.025
+    oscWindow: 0.5
 
   UpdateHoldTarget:
     base: KHG::UpdateHoldTarget
