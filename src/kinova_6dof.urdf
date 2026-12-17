@@ -137,12 +137,12 @@
       </geometry>
     </collision>
   </link>
-  <joint name="joint_1" type="revolute">
+  <joint name="joint_1" type="continuous">
     <origin rpy="-3.1416 0.0 0.0" xyz="0 0 0.15643"/>
     <parent link="base_link"/>
     <child link="shoulder_link"/>
     <axis xyz="0 0 1"/>
-    <limit effort="39" lower="-2.97" upper="2.97" velocity="1.3963"/>
+    <limit effort="39" velocity="1.3963"/>
   </joint>
   <link name="bicep_link">
     <inertial>
@@ -224,12 +224,12 @@
       </geometry>
     </collision>
   </link>
-  <joint name="joint_4" type="revolute">
+  <joint name="joint_4" type="continuous">
     <origin rpy="1.5708 0.0 0.0" xyz="0 0.20843 -0.006375"/>
     <parent link="forearm_link"/>
     <child link="spherical_wrist_1_link"/>
     <axis xyz="0 0 1"/>
-    <limit effort="9" lower="-3.14" upper="3.14" velocity="1.2218"/>
+    <limit effort="9" velocity="1.2218"/>
   </joint>
   <link name="spherical_wrist_2_link">
     <inertial>
@@ -282,12 +282,12 @@
       </geometry>
     </collision>
   </link>
-  <joint name="joint_6" type="revolute">
+  <joint name="joint_6" type="continuous">
     <origin rpy="1.5708 0.0 0.0" xyz="0 0.10593 -0.00017505"/>
     <parent link="spherical_wrist_2_link"/>
     <child link="bracelet_link"/>
     <axis xyz="0 0 1"/>
-    <limit effort="9" lower="-3.14" upper="3.14" velocity="1.2218"/>
+    <limit effort="9" velocity="1.2218"/>
   </joint>
   <link name="end_effector_link"/>
   <joint name="end_effector" type="fixed">
@@ -301,6 +301,42 @@
     <origin rpy="0 0 0" xyz="0 0 0"/>
     <parent link="end_effector_link"/>
     <child link="tool_frame"/>
+    <axis xyz="0 0 0"/>
+  </joint>
+  <!-- Tool past the flange (2026-11-23): Bota SensONE T15 Gen A (BFT-SENS-IND2-B4,
+       235 g, 70 x 35 mm) + Robotiq 2F-85 (0.921 kg, CoM 47 mm above its base, from
+       robotiq_description), lumped into one body. Flange -> gripper base is the measured
+       76 mm from the kinova-bota kortex_description (27 adapter + 35 SensONE +
+       11 coupling + 3 spacer; 2026-12-17, was an assumed 50 mm). Gripper CoM/inertia
+       from the robotiq links in that description; SensONE as a solid cylinder
+       (r 35 mm, h 35 mm) centred 44.5 mm past the flange. Adapter/coupling masses
+       unmeasured and left out. Each 10 mm of CoM error is ~0.11 Nm at the wrist.
+       Container (<100 g) left out. Mass only - tool_frame is NOT moved, so every
+       captured Cartesian target stays valid. Without this the bridge's wrench
+       estimate read the tool's weight as a pose-dependent phantom moment. -->
+  <link name="tool_payload_link">
+    <inertial>
+      <origin rpy="0 0 0" xyz="0 0 0.1074"/>
+      <mass value="1.156"/>
+      <inertia ixx="0.002508" ixy="0" ixz="0" iyy="0.003300" iyz="0" izz="0.001297"/>
+    </inertial>
+  </link>
+  <joint name="tool_payload_joint" type="fixed">
+    <origin rpy="0 0 0" xyz="0 0 0"/>
+    <parent link="end_effector_link"/>
+    <child link="tool_payload_link"/>
+    <axis xyz="0 0 0"/>
+  </joint>
+  <!-- TCP at the distal fingertips, gripper fully open (matches gripper_tcp in the
+       kinova-bota image's kortex_description): flange -> gripper base 76 mm
+       (27 adapter + 35 SensONE + 11 coupling + 3 spacer), base -> fingertips
+       149.34554 mm. Sensor/mount rotations (-90 deg, +90 deg about z) cancel.
+       Fingertip height changes as the fingers close. -->
+  <link name="gripper_tcp"/>
+  <joint name="gripper_tcp_joint" type="fixed">
+    <origin rpy="0 0 0" xyz="0 0 0.22534554"/>
+    <parent link="end_effector_link"/>
+    <child link="gripper_tcp"/>
     <axis xyz="0 0 0"/>
   </joint>
 </robot>
