@@ -60,8 +60,8 @@ states:
     # Smooth hold/guide gate (tanh): torque input weight w ~= 0 at holdTorque
     # and ~= 1 at guideTorque (max |tau_ext| over joints), continuous between.
     # HOLD (freeze in place) latches once w < 0.05 and the arm has settled.
-    holdTorque: 0.3
-    guideTorque: 1.5
+    holdTorque: 1.0
+    guideTorque: 2.0
     stiffness: 100.0
     damping: 20.0
     weight: 100.0
