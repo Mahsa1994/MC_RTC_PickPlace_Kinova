@@ -108,7 +108,7 @@ log line states both conditions.
 |---|---|
 | slow | 2.6 |
 | base | 4.2 |
-| fast | 10.0 |
+| fast | 10.0 (`near_fast`: 5.0) |
 | fast_2 | 16.0 |
 
 - `speed_scale` multiplies every `v_max*` and divides every `duration`.
@@ -143,51 +143,68 @@ TrialGate -> start_N -> step_1* -> step_2* -> unload* -> step_2*_return -> step_
 
 ### Speeds and timing (for reporting)
 
-**Design (2026-12-16): equal movement time across proximity.** In each speed
-mode the participant-facing leg (start <-> step_1) takes the same time on
-every chain, so the tool speed scales with the chain's path length. The speed
-factor is therefore *movement duration* (equivalently, joint speed); absolute
-tool speed (m/s) rises with distance and is reported per cell. Equal m/s on
-every chain is not possible with fast_2 kept fast: the near chain's short
-radius caps it at ~0.21 m/s.
+**Design (2026-12-17): equal end-effector speed across proximity, where
+reachable.** In each speed mode the participant-facing leg (start <-> step_1)
+reaches the same peak tool speed (m/s) on every chain, so leg time scales with
+path length (`v = d / t`). The speed factor is *end-effector linear speed*.
+Three cells cannot reach the shared speed and are **unmatched** - leave them
+out of the speed x proximity analysis (or analyse them separately):
 
+- `near_fast`, `near_fast_2`: the gripper is only 0.19-0.24 m from the base,
+  so even at the 1.0 rad/s joint cap it reaches 0.217 m/s. `near_fast` runs at
+  0.136 m/s (`speed_scale` 5.0) to stay 1.6x below `near_fast_2`.
+- `far1_fast_2`: at the 1.0 rad/s cap far1 (0.38 m out) reaches 0.379 m/s,
+  87% of the 0.434 target.
+
+Compliant leg start <-> step_1 (each direction, plus a 0.3 s still start).
+Cells are peak tool speed (m/s) · leg time; *italic* = unmatched:
+
+| Mode | Target peak / mean | near (0.33 m path) | far1 (0.59 m) | far2 (0.88 m) | far3 (0.88 m) |
+|---|---|---|---|---|---|
+| slow | 0.071 / 0.038 | 0.071 · 8.7 s | 0.071 · 15.7 s | 0.071 · 23.3 s | 0.071 · 23.5 s |
+| base | 0.114 / 0.061 | 0.114 · 5.4 s | 0.114 · 9.7 s | 0.114 · 14.4 s | 0.114 · 14.5 s |
+| fast | 0.272 / 0.145 | *0.136 · 4.5 s* | 0.272 · 4.1 s | 0.272 · 6.1 s | 0.272 · 6.1 s |
+| fast_2 | 0.434 / 0.232 | *0.217 · 2.8 s* | *0.379 · 2.9 s* | 0.434 · 3.8 s | 0.434 · 3.8 s |
+
+Peak joint speed (rad/s), ⚠ = above the 0.65 rad/s velocity gate (a push is
+sensed late):
+
+| Mode | near | far1 | far2 | far3 |
+|---|---|---|---|---|
+| slow | 0.33 | 0.19 | 0.13 | 0.12 |
+| base | 0.53 | 0.30 | 0.21 | 0.19 |
+| fast | 0.63 | ⚠ 0.72 | 0.50 | 0.44 |
+| fast_2 | ⚠ 1.00 | ⚠ 1.00 | ⚠ 0.81 | ⚠ 0.71 |
+
+- **How it is set**: per-chain `v_max` on the compliant legs - near 0.1254,
+  far1 0.0717, far2 0.0504, far3 0.0445 rad/s (x `speed_scale`, capped at
+  1.0 rad/s in code). The cap is what limits `near_fast_2` / `far1_fast_2`.
 - **Leg time** is set by the joint that turns the most:
-  `T = max(duration / speed_scale, 1.875 x biggest joint move / (v_max x speed_scale))`,
-  with joint speed capped at 1.0 rad/s. 1.875 is the peak/average ratio of the
-  smooth (quintic) profile. Each leg logs this as `effective duration`.
-- **Per-chain `v_max`** on the compliant legs makes the times equal:
-  near 0.0464, far1 0.048, far2 0.050, far3 0.0445 rad/s (x `speed_scale`).
-- **Peak joint speed** is about the same on every chain:
-  0.12-0.13 / 0.19-0.21 / 0.44-0.50 / 0.71-0.80 rad/s (slow / base / fast / fast_2),
-  so the velocity gate affects every proximity equally.
+  `T = max(duration / speed_scale, 1.875 x biggest joint move / min(v_max x speed_scale, 1.0))`.
+  1.875 is the peak/average ratio of the smooth (quintic) profile. Each leg
+  logs this as `effective duration`.
 - **Tool speeds (m/s)** are not computed by the controller. They come from
   forward kinematics (`src/kinova_6dof.urdf`, `tool_frame` = the arm's flange,
   not the fingertips) along each planned leg: path length / T = mean, fastest
-  step = peak (about 1.9x mean).
+  step = peak (about 1.9x mean). On these legs the tool mostly swings around
+  the base, so peak tool speed ~= peak joint speed x distance from the base.
 - These are **planned** values. At fast / fast_2 the compliant legs lag the
   plan by up to 15-18 cm mid-leg and finish about 0.3 s late. Confirm with
   recorded `/joint_states` before publishing.
-
-Compliant leg start <-> step_1 (each direction, plus a 0.3 s still start).
-Leg time is the same on every chain; cells are peak / mean tool speed (m/s):
-
-| Mode | Leg time | near (0.33 m path) | far1 (0.59 m) | far2 (0.88 m) | far3 (0.88 m) |
-|---|---|---|---|---|---|
-| slow | 23.5 s | 0.026 / 0.014 | 0.047 / 0.025 | 0.070 / 0.037 | 0.071 / 0.038 |
-| base | 14.5 s | 0.042 / 0.022 | 0.076 / 0.041 | 0.113 / 0.060 | 0.114 / 0.061 |
-| fast | 6.1 s | 0.101 / 0.053 | 0.182 / 0.097 | 0.270 / 0.144 | 0.272 / 0.145 |
-| fast_2 | 3.8 s | 0.161 / 0.085 | 0.291 / 0.155 | 0.431 / 0.230 | 0.434 / 0.232 |
-
-- "Same perceived speed" across chains is an assumption - back it with a
-  manipulation check (participant rates perceived speed after each trial).
-- fast was lowered 13 -> 10 (2026-12-16): at 13 (4.7 s) it felt the same as
-  fast_2 (3.8 s). fast_2 is now ~1.6x faster than fast.
+- **1.0 rad/s is untested on a compliant leg** (previous max 0.80), and the
+  QP's joint_1 cap is 1.047 rad/s (`velocityPercent` 0.75). Run
+  `near_fast_2` / `far1_fast_2` untouched first; on `QP failed`, drop them to
+  0.9 rad/s.
+- `near_fast`'s `speed_scale` 5.0 also halves near's rigid legs and entry
+  move in that trial (not participant-facing).
 - Rigid leg step_1 <-> step_2 peaks at fast_2: near 0.48, far1 0.36,
   far2 0.25, far3 0.36 m/s (not equalised - not participant-facing).
 - Unload roll: 7.7-8.0 s in every mode.
 - Full cycle (start to start, no pauses), slow / base / fast / fast_2:
-  near 84 / 58 / 34 / 28 s, far1 85 / 59 / 34 / 27 s,
+  near 54 / 40 / 36 / 26 s, far1 69 / 49 / 30 / 25 s,
   far2 80 / 56 / 33 / 27 s, far3 71 / 50 / 31 / 26 s.
+- History: 2026-12-16 equal *time* per mode (m/s rose with distance);
+  `fast` lowered 13 -> 10 the same day because it felt the same as fast_2.
 
 ### Contact handling (compliant legs)
 
