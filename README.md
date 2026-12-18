@@ -104,12 +104,12 @@ log line states both conditions.
 | far2 | `start_3` | `far2_slow` ... `far2_fast_2` |
 | far3 | `start_4` | `far3_slow` ... `far3_fast_2` |
 
-| Speed | `speed_scale` |
-|---|---|
-| slow | 2.6 |
-| base | 4.2 |
-| fast | 10.0 (`near_fast`: 5.0) |
-| fast_2 | 16.0 |
+| Speed | `speed_scale` far1 / far2 / far3 | `speed_scale` near |
+|---|---|---|
+| slow | 4.0 | 2.34 |
+| base | 7.0 | 3.75 |
+| fast | 12.0 | 6.0 |
+| fast_2 | 18.0 | 23.8 |
 
 - `speed_scale` multiplies every `v_max*` and divides every `duration`.
   Trial values are **not clamped** - a typo goes to the arm as written.
@@ -134,8 +134,8 @@ TrialGate -> start_N -> step_1* -> step_2* -> unload* -> step_2*_return -> step_
   front and sent to the joint trajectory controller in one go. They are
   rigid (no compliance), though the wrench estimate keeps running.
   `step_2*` / `step_1*_return` keep their old planned durations
-  (`min_duration`); at fast_2 the 1.0 rad/s cap stretches near and far3
-  slightly and logs a `capped at 1.0` error line.
+  (`min_duration`); at fast / fast_2 the 1.0 rad/s cap stretches most of
+  them and logs a `capped at 1.0` error line (expected).
 - **Unload** is a wrist roll that tips the container, at a fixed 0.5 rad/s
   in every trial. The carry wrist angle is `joint_6 = -1.4534` everywhere.
 - `HoldCurrent` (not in the cycle): holds the current pose under compliance,
@@ -143,68 +143,98 @@ TrialGate -> start_N -> step_1* -> step_2* -> unload* -> step_2*_return -> step_
 
 ### Speeds and timing (for reporting)
 
-**Design (2026-12-17): equal end-effector speed across proximity, where
+**Design (2026-12-18): equal end-effector speed across proximity, where
 reachable.** In each speed mode the participant-facing leg (start <-> step_1)
-reaches the same peak tool speed (m/s) on every chain, so leg time scales with
-path length (`v = d / t`). The speed factor is *end-effector linear speed*.
-Three cells cannot reach the shared speed and are **unmatched** - leave them
-out of the speed x proximity analysis (or analyse them separately):
+reaches the same peak tool speed (m/s) on every chain that can reach it, so
+leg time scales with path length (`v = d / t`). The speed factor is
+*end-effector linear speed*.
 
-- `near_fast`, `near_fast_2`: the gripper is only 0.19-0.24 m from the base,
-  so even at the 1.0 rad/s joint cap it reaches 0.217 m/s. `near_fast` runs at
-  0.136 m/s (`speed_scale` 5.0) to stay 1.6x below `near_fast_2`.
-- `far1_fast_2`: at the 1.0 rad/s cap far1 (0.38 m out) reaches 0.379 m/s,
-  87% of the 0.434 target.
+Why some cells cannot match: the leg is mostly a base turn, so
+**peak tool speed ~= joint speed x distance from the base**. The joints are
+capped at 1.2 rad/s, which gives each chain a top speed:
+
+| Chain | Distance from base | Top speed at 1.2 rad/s |
+|---|---|---|
+| near | ~0.22 m | 0.26 m/s |
+| far1 | ~0.38 m | 0.455 m/s |
+| far2 | ~0.54 m | 0.647 m/s |
+| far3 | ~0.61 m | 0.73 m/s |
+
+**Speed modes.** On far1/far2/far3 the modes are matched:
+0.109 / 0.190 / 0.326 / 0.489 m/s (`speed_scale` 4 / 7 / 12 / 18; far1's fast_2
+is capped). One scale per mode is enough: each chain's `v_max` makes 1 unit of
+`speed_scale` = 0.0272 m/s on every far chain. near cannot reach the shared
+speeds at fast/fast_2, so it has **its own ladder**, anchored at its maximum
+(fast_2 at the 1.2 rad/s cap) with 1.6x steps down:
+0.064 / 0.102 / 0.163 / 0.26 m/s. near is therefore not speed-matched in any
+mode: analyse it separately, or compare it by mode rather than by m/s.
 
 Compliant leg start <-> step_1 (each direction, plus a 0.3 s still start).
 Cells are peak tool speed (m/s) · leg time; *italic* = unmatched:
 
-| Mode | Target peak / mean | near (0.33 m path) | far1 (0.59 m) | far2 (0.88 m) | far3 (0.88 m) |
+| Mode | far1-3 peak / mean | near (0.33 m path) | far1 (0.59 m) | far2 (0.88 m) | far3 (0.88 m) |
 |---|---|---|---|---|---|
-| slow | 0.071 / 0.038 | 0.071 · 8.7 s | 0.071 · 15.7 s | 0.071 · 23.3 s | 0.071 · 23.5 s |
-| base | 0.114 / 0.061 | 0.114 · 5.4 s | 0.114 · 9.7 s | 0.114 · 14.4 s | 0.114 · 14.5 s |
-| fast | 0.272 / 0.145 | *0.136 · 4.5 s* | 0.272 · 4.1 s | 0.272 · 6.1 s | 0.272 · 6.1 s |
-| fast_2 | 0.434 / 0.232 | *0.217 · 2.8 s* | *0.379 · 2.9 s* | 0.434 · 3.8 s | 0.434 · 3.8 s |
+| slow | 0.109 / 0.058 | *0.064 · 9.7 s* | 0.109 · 10.2 s | 0.109 · 15.1 s | 0.109 · 15.3 s |
+| base | 0.190 / 0.101 | *0.102 · 6.0 s* | 0.190 · 5.8 s | 0.190 · 8.7 s | 0.190 · 8.7 s |
+| fast | 0.326 / 0.174 | *0.163 · 3.8 s* | 0.326 · 3.4 s | 0.326 · 5.1 s | 0.326 · 5.1 s |
+| fast_2 | 0.489 / 0.261 | *0.260 · 2.4 s* | *0.455 · 2.4 s* | 0.489 · 3.4 s | 0.489 · 3.4 s |
 
-Peak joint speed (rad/s), ⚠ = above the 0.65 rad/s velocity gate (a push is
-sensed late):
+- `far1_fast_2` is capped at 0.455 m/s (93% of 0.489), 1.4x above `far1_fast`.
+- far2 and far3 have the same path length by coincidence, not the same
+  proximity: far3 sits 6.4 cm farther out (mean reach 0.610 vs 0.546 m) but
+  turns 9 deg less (83 vs 92 deg). Mean reach from the base: near 0.22, far1
+  0.38, far2 0.55, far3 0.61 m - the far2 -> far3 step is the smallest.
+
+Peak joint speed (rad/s) and the share of the leg where touch sensing is
+**off** (joint speed above the 0.65 rad/s velocity gate - the impedance
+controller still runs, but a push there is only sensed once the arm slows):
 
 | Mode | near | far1 | far2 | far3 |
 |---|---|---|---|---|
-| slow | 0.33 | 0.19 | 0.13 | 0.12 |
-| base | 0.53 | 0.30 | 0.21 | 0.19 |
-| fast | 0.63 | ⚠ 0.72 | 0.50 | 0.44 |
-| fast_2 | ⚠ 1.00 | ⚠ 1.00 | ⚠ 0.81 | ⚠ 0.71 |
+| slow | 0.29 · 0% | 0.29 · 0% | 0.20 · 0% | 0.18 · 0% |
+| base | 0.47 · 0% | 0.50 · 0% | 0.35 · 0% | 0.31 · 0% |
+| fast | 0.75 · 27% | 0.86 · 36% | 0.61 · 0% | 0.53 · 0% |
+| fast_2 | 1.20 · 51% | 1.20 · 51% | 0.91 · 39% | 0.80 · 31% |
 
-- **How it is set**: per-chain `v_max` on the compliant legs - near 0.1254,
-  far1 0.0717, far2 0.0504, far3 0.0445 rad/s (x `speed_scale`, capped at
-  1.0 rad/s in code). The cap is what limits `near_fast_2` / `far1_fast_2`.
-- **Leg time** is set by the joint that turns the most:
-  `T = max(duration / speed_scale, 1.875 x biggest joint move / min(v_max x speed_scale, 1.0))`.
+**Limits and how they are set**
+
+| Limit | Value | Where |
+|---|---|---|
+| Compliant-leg joint cap | 1.2 rad/s (1.0 until 2026-12-18) | `PickPlaceStates.cpp`, `ComplianceCartesianMove` |
+| Rigid-leg joint cap | 1.0 rad/s | `PickPlaceStates.cpp`, `DirectJointMove` |
+| QP joint-speed cap | 95% of URDF: 1.326 rad/s joints 1-3, 1.161 joints 4-6 (75% until 2026-12-18) | `velocityPercent` in the YAML |
+| Bridge lead clamp | `delta_max` 0.052 rad (needs ~speed x 34 ms, kept 1.28x above it) | launch file |
+| Divergence pause | `divergence_pause` x `speed_scale`, ceiling 0.16 rad so `model_real_gate` (0.32) stays 2x above it | `PickPlaceStates.cpp` |
+| Hardware | 1.396 rad/s joints 1-3, 1.222 joints 4-6 (URDF, Kinova actuators) | cannot be raised |
+
+- **Per-chain `v_max`** on the compliant legs sets the matched speeds: near
+  0.1254, far1 0.0717, far2 0.0504, far3 0.0445 rad/s (x `speed_scale`).
+  near's lower ladder comes from its own trial `speed_scale` values.
+- **Touch sensing at mid-leg** (force reading kept: 100% below 0.05 rad/s,
+  0% above 0.65): slow 59-79%, base 25-56%, fast 0-19%, fast_2 0%.
+- **Leg time**: `T = max(duration / speed_scale, 1.875 x biggest joint move / min(v_max x speed_scale, 1.2))`.
   1.875 is the peak/average ratio of the smooth (quintic) profile. Each leg
   logs this as `effective duration`.
 - **Tool speeds (m/s)** are not computed by the controller. They come from
   forward kinematics (`src/kinova_6dof.urdf`, `tool_frame` = the arm's flange,
   not the fingertips) along each planned leg: path length / T = mean, fastest
-  step = peak (about 1.9x mean). On these legs the tool mostly swings around
-  the base, so peak tool speed ~= peak joint speed x distance from the base.
-- These are **planned** values. At fast / fast_2 the compliant legs lag the
-  plan by up to 15-18 cm mid-leg and finish about 0.3 s late. Confirm with
+  step = peak (about 1.9x mean). These are **planned** values - confirm with
   recorded `/joint_states` before publishing.
-- **1.0 rad/s is untested on a compliant leg** (previous max 0.80), and the
-  QP's joint_1 cap is 1.047 rad/s (`velocityPercent` 0.75). Run
-  `near_fast_2` / `far1_fast_2` untouched first; on `QP failed`, drop them to
-  0.9 rad/s.
-- `near_fast`'s `speed_scale` 5.0 also halves near's rigid legs and entry
-  move in that trial (not participant-facing).
-- Rigid leg step_1 <-> step_2 peaks at fast_2: near 0.48, far1 0.36,
-  far2 0.25, far3 0.36 m/s (not equalised - not participant-facing).
+- **1.2 rad/s is untested.** 1.0 rad/s ran fine on near/far1 fast_2
+  (2026-12-17). Before going live, check the arm's own joint-speed limits in
+  the Kinova Web App. Test fast_2 untouched one chain at a time; on
+  `QP failed` or a Joint Fault, stop and lower the cap.
+- `speed_scale` also drives the rigid legs and entry move, so they speed up
+  with each mode; at fast_2 most of them hit the 1.0 rad/s cap
+  (`capped at 1.0` log lines are expected).
 - Unload roll: 7.7-8.0 s in every mode.
 - Full cycle (start to start, no pauses), slow / base / fast / fast_2:
-  near 54 / 40 / 36 / 26 s, far1 69 / 49 / 30 / 25 s,
-  far2 80 / 56 / 33 / 27 s, far3 71 / 50 / 31 / 26 s.
-- History: 2026-12-16 equal *time* per mode (m/s rose with distance);
-  `fast` lowered 13 -> 10 the same day because it felt the same as fast_2.
+  near 58 / 43 / 33 / 25 s, far1 51 / 36 / 28 / 24 s,
+  far2 58 / 40 / 30 / 26 s, far3 52 / 37 / 28 / 25 s.
+- History: 2026-12-16 equal *time* per mode (m/s rose with distance), and
+  fast 13 -> 10 (felt the same as fast_2); 2026-12-17 equal m/s at 1.0 rad/s
+  (fast 0.272, fast_2 0.434); 2026-12-18 caps raised, near given its own
+  ladder, far modes raised step by step to 0.109 / 0.190 / 0.326 / 0.489 m/s.
 
 ### Contact handling (compliant legs)
 
@@ -245,7 +275,7 @@ torques in `kortex_mc_rtc_bridge_impedance.cpp`:
 | `deadband_force` | 4.5 N | Untouched residual reaches ~3.4 N on far3 + fast_2 |
 | `deadband_moment` | 1.5 Nm | Untouched residual is 0.1-0.65 Nm since the tool mass fix |
 | `qd_gate_low` / `qd_gate_high` | 0.05 / 0.65 rad/s | |
-| `delta_max` | 0.040 rad | Max lead of a streamed command over the real arm |
+| `delta_max` | 0.052 rad | Max lead of a streamed command over the real arm (0.040 until 2026-12-18) |
 | `model_real_gate` | 0.32 rad | |
 
 **Safety gates**
@@ -406,6 +436,11 @@ Short summary only. Details are in the commit messages and YAML comments.
 - Phantom ~2 Nm moment → gripper + Bota mass (1.156 kg) were missing from the URDF; added to all four copies.
 - Pushes read 10-30x too small → `wrench_dls_lambda2` 4.0 → 0.05.
 - Deadbands set to 4.5 N / 1.5 Nm; verified untouched on far3 + fast_2 and with a push on far3 + base.
+
+**2026-12-16 to 12-18: speed conditions for reporting**
+- Speed factor defined as end-effector speed (m/s), matched across chains where reachable; per-chain `v_max` on the compliant legs.
+- Compliant-leg joint cap 1.0 -> 1.2 rad/s, QP cap 75% -> 95%, `delta_max` 0.040 -> 0.052, divergence pause capped at 0.16 rad.
+- Modes: 0.109 / 0.190 / 0.326 / 0.489 m/s on far1-3 (`speed_scale` 4 / 7 / 12 / 18); near on its own ladder 0.064 / 0.102 / 0.163 / 0.26 m/s.
 
 ---
 

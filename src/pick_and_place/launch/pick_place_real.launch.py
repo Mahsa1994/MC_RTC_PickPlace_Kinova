@@ -228,7 +228,9 @@ def generate_launch_description():
                     # YAML). The compliant legs then run AT the cap on near and
                     # far3: joint_5 0.916 rad/s (lead 0.0311, 1.28x of 0.040)
                     # and joint_2 1.047 (lead 0.0356, 1.12x).
-                    'delta_max': 0.040,
+                    # 0.040 -> 0.052 on 2026-12-18: the compliant legs now run
+                    # joint_1 at up to 1.2 rad/s (lead ~0.041), 1.28x as before.
+                    'delta_max': 0.052,
                     # 0.05 -> 0.10 on 2026-10-21. The compliant legs pause at
                     # divergence_pause x speed_scale = 0.010 x 5.0 = 0.050 at
                     # fast; this gate must sit above that or the bridge stops

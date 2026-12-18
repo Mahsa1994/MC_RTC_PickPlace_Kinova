@@ -84,7 +84,7 @@ trials:
   #
   # The two factors are independent and compose cleanly:
   #   entry:        which chain to run  -> start_1 / start_2 / start_3 / start_4
-  #   speed_scale:  how fast to run it  -> 2.6 / 4.2 / 10.0 / 16.0
+  #   speed_scale:  how fast to run it  -> 4.0 / 7.0 / 12.0 / 18.0 (near: 2.34 / 3.75 / 6.0 / 23.8)
   #                 (fast 13 -> 10 on 2026-12-16: at 13 it felt the same as
   #                 fast_2 on near/far1/far2. Changed on all four chains so the
   #                 start <-> step_1 leg time stays equal across proximity.)
@@ -92,6 +92,23 @@ trials:
   #                 radius cannot reach the shared fast speed, so it runs at
   #                 its own lower speed, 1.6x below near_fast_2. See the
   #                 per-chain v_max on the start <-> step_1 legs.)
+  #                 (2026-12-18: fast 10 -> 14.9 and fast_2 16 -> 23.8, with
+  #                 the compliant legs' joint cap raised 1.0 -> 1.2 rad/s:
+  #                 fast 0.40 m/s on far1/far2/far3, fast_2 0.65 m/s on
+  #                 far2/far3. near_fast 6.0, near_fast_2 capped at 1.2 rad/s.
+  #                 At 23.8 every rigid leg hits DirectJointMove's 1.0 cap and
+  #                 logs "capped at 1.0" - expected.)
+  #                 (2026-12-18, later: slow 2.6 -> 5.8 and base 4.2 -> 9.3 on
+  #                 far1/far2/far3, so every mode is 1.6x the one below it:
+  #                 0.158 / 0.253 / 0.405 / 0.647 m/s. near has its own
+  #                 ladder, 1.6x steps down from its max (near_fast_2 at the
+  #                 1.2 rad/s cap): 2.34 / 3.75 / 6.0 / 23.8 ->
+  #                 0.064 / 0.102 / 0.163 / 0.26 m/s.)
+  #                 (2026-12-18, final for now: far1/far2/far3 lowered to
+  #                 4.0 / 7.0 / 12.0 / 18.0 -> 0.109 / 0.190 / 0.326 / 0.489 m/s,
+  #                 to raise speed step by step. One scale per mode is enough:
+  #                 each chain's v_max makes 1 unit of speed_scale = 0.0272 m/s
+  #                 on every far chain. near unchanged.)
   #                 (slow/base/fast x1.3 again on 2026-11-11 from 2.0 / 3.2 /
   #                 10.0; fast_2 left at 16 - at 20.8 the base turns would
   #                 peak at 1.04 rad/s, on the QP joint-speed cap.)
@@ -131,58 +148,58 @@ trials:
 
   # ── near (entry start_1) ──
   near_slow:
-    speed_scale: 2.6
+    speed_scale: 2.34   # near ladder, 1.6x steps down from near_fast_2 (its max): 0.064 m/s. Was 2.6 (2026-12-18)
     entry: start_1
   near_base:
-    speed_scale: 4.2
+    speed_scale: 3.75   # near ladder: 0.102 m/s, 1.6x below near_fast. Was 4.2 (2026-12-18)
     entry: start_1
   near_fast:
-    speed_scale: 5.0    # was 10.0 - near cannot reach the shared fast speed; 5.0 keeps it 1.6x below near_fast_2 (2026-12-17)
+    speed_scale: 6.0    # near: 0.75 rad/s, 1.6x below near_fast_2 (at the 1.2 cap). Was 5.0 (2026-12-18)
     entry: start_1
   near_fast_2:
-    speed_scale: 16.0
+    speed_scale: 23.8   # near: capped at 1.2 rad/s (0.26 m/s). Was 16.0 (2026-12-18)
     entry: start_1
 
   # ── far1 (entry start_2) ──
   far1_slow:
-    speed_scale: 2.6
+    speed_scale: 4.0    # 0.109 m/s peak on far1/far2/far3. Was 2.6 (2026-12-18)
     entry: start_2
   far1_base:
-    speed_scale: 4.2
+    speed_scale: 7.0    # 0.190 m/s peak on far1/far2/far3. Was 4.2 (2026-12-18)
     entry: start_2
   far1_fast:
-    speed_scale: 10.0   # was 13.0 - felt the same as fast_2 (2026-12-16)
+    speed_scale: 12.0   # 0.326 m/s peak on far1/far2/far3. Was 10.0 (2026-12-18)
     entry: start_2
   far1_fast_2:
-    speed_scale: 16.0
+    speed_scale: 18.0   # 0.489 m/s peak on far2/far3; far1 capped at 1.2 rad/s = 0.455. Was 16.0 (2026-12-18)
     entry: start_2
 
   # ── far2 (entry start_3) ──
   far2_slow:
-    speed_scale: 2.6
+    speed_scale: 4.0    # 0.109 m/s peak on far1/far2/far3. Was 2.6 (2026-12-18)
     entry: start_3
   far2_base:
-    speed_scale: 4.2
+    speed_scale: 7.0    # 0.190 m/s peak on far1/far2/far3. Was 4.2 (2026-12-18)
     entry: start_3
   far2_fast:
-    speed_scale: 10.0   # was 13.0 - felt the same as fast_2 (2026-12-16)
+    speed_scale: 12.0   # 0.326 m/s peak on far1/far2/far3. Was 10.0 (2026-12-18)
     entry: start_3
   far2_fast_2:
-    speed_scale: 16.0
+    speed_scale: 18.0   # 0.489 m/s peak on far2/far3; far1 capped at 1.2 rad/s = 0.455. Was 16.0 (2026-12-18)
     entry: start_3
 
   # ── far3 (entry start_4) ──
   far3_slow:
-    speed_scale: 2.6
+    speed_scale: 4.0    # 0.109 m/s peak on far1/far2/far3. Was 2.6 (2026-12-18)
     entry: start_4
   far3_base:
-    speed_scale: 4.2
+    speed_scale: 7.0    # 0.190 m/s peak on far1/far2/far3. Was 4.2 (2026-12-18)
     entry: start_4
   far3_fast:
-    speed_scale: 10.0   # was 13.0 - felt the same as fast_2 (2026-12-16)
+    speed_scale: 12.0   # 0.326 m/s peak on far1/far2/far3. Was 10.0 (2026-12-18)
     entry: start_4
   far3_fast_2:
-    speed_scale: 16.0
+    speed_scale: 18.0   # 0.489 m/s peak on far2/far3; far1 capped at 1.2 rad/s = 0.455. Was 16.0 (2026-12-18)
     entry: start_4
 
 # ═════════════════════════════════════════════════════════════════════════
@@ -1238,7 +1255,11 @@ constraints:
     # base turns peak at 0.80 rad/s on joint_1, past 0.70. The compliant legs
     # are simply limited by it - near/far3 at 16 want 1.18 rad/s on joint_5
     # and run at 0.916 instead, so they do not get the full 2x.
-    velocityPercent: 0.75
+    # RAISED 0.75 -> 0.95 on 2026-12-18 (caps now 1.326 / 1.161 rad/s) so the
+    # compliant start <-> step_1 legs can run joint_1 at 1.2 rad/s
+    # (ComplianceCartesianMove's cap) with ~10% margin for catch-up after lag.
+    # The URDF limits are the actuators' own maximum - do not go past 1.0 here.
+    velocityPercent: 0.95
   - type: collision
     r1: kinova_6dof
     r2: kinova_6dof

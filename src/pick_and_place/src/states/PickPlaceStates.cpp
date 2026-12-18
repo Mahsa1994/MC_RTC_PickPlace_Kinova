@@ -445,7 +445,8 @@ struct ComplianceCartesianMove : mc_control::fsm::State
   // with all the contact handling below unchanged. For the start <-> step_1
   // legs, whose ~90 deg base turn a straight line would cut short by 6-17 cm.
   // Timing is DirectJointMove's quintic rule: `v_max` (rad/s at speed_scale
-  // 1, capped at 1.0 rad/s once scaled) and `duration` as the floor.
+  // 1, capped at 1.2 rad/s once scaled - 1.0 until 2026-12-18) and `duration`
+  // as the floor.
   std::vector<double> joint_target_;
   double v_max_joint_ = 0.05;
   std::vector<sva::PTransformd> path_poses_;  // FK samples, uniform in s; empty = Cartesian path
@@ -732,7 +733,11 @@ struct ComplianceCartesianMove : mc_control::fsm::State
     const double sc_ = ppc(ctl).speedScale();
     double max_dq = 0.0;
     for(double d : path_dq_) max_dq = std::max(max_dq, std::abs(d));
-    const double v_joint = std::min(v_max_joint_ * sc_, 1.0);   // DirectJointMove's cap
+    // Joint-speed cap 1.2 rad/s (was 1.0, DirectJointMove's, until 2026-12-18).
+    // Raised so the participant-facing legs can match tool speed across more
+    // chains. ~10% under the QP cap (velocityPercent 0.95 -> 1.326 rad/s on
+    // joint_1), which must stay above the real arm's speed or the QP fails.
+    const double v_joint = std::min(v_max_joint_ * sc_, 1.2);
     if(joint_path)
       effective_duration_ = std::max(duration_ / sc_, 1.875 * max_dq / std::max(v_joint, 1e-6));
     else
@@ -1051,7 +1056,11 @@ struct ComplianceCartesianMove : mc_control::fsm::State
     // changed together once (delta_max 0.006 -> 0.004 alongside this scaling)
     // and the effects cancelled, producing more pauses rather than fewer.
     // Change one at a time.
-    const double dev_thresh = divergence_pause_ * ppc(ctl).speedScale();
+    // CEILING 0.16 rad (2026-12-18), the value at speed_scale 16: fast_2 went to
+    // 23.8, and unbounded this would pass the bridge's model_real_gate (0.32),
+    // which has to stay 2x above it. Expected lead at the 1.2 rad/s cap is
+    // ~0.041 rad, so 0.16 still leaves ~4x margin against false pauses.
+    const double dev_thresh = std::min(divergence_pause_ * ppc(ctl).speedScale(), 0.16);
     const bool by_dev    = divergence_pause_ > 0.0 && dev > dev_thresh
                            && !ppc(ctl).dryRunValidation();
 
