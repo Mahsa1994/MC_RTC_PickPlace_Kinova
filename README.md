@@ -109,7 +109,7 @@ log line states both conditions.
 | slow | 4.0 | 2.34 |
 | base | 7.0 | 3.75 |
 | fast | 12.0 | 6.0 |
-| fast_2 | 20.0 | 23.8 |
+| fast_2 | 22.0 | 23.8 |
 
 - `speed_scale` multiplies every `v_max*` and divides every `duration`.
   Trial values are **not clamped** - a typo goes to the arm as written.
@@ -161,7 +161,7 @@ capped at 1.2 rad/s, which gives each chain a top speed:
 | far3 | ~0.61 m | 0.73 m/s |
 
 **Speed modes.** On far1/far2/far3 the modes are matched:
-0.109 / 0.190 / 0.326 / 0.543 m/s (`speed_scale` 4 / 7 / 12 / 20; far1's fast_2
+0.109 / 0.190 / 0.326 / 0.598 m/s (`speed_scale` 4 / 7 / 12 / 22; far1's fast_2
 is capped). One scale per mode is enough: each chain's `v_max` makes 1 unit of
 `speed_scale` = 0.0272 m/s on every far chain. near cannot reach the shared
 speeds at fast/fast_2, so it has **its own ladder**, anchored at its maximum
@@ -177,9 +177,10 @@ Cells are peak tool speed (m/s) · leg time; *italic* = unmatched:
 | slow | 0.109 / 0.058 | *0.064 · 9.7 s* | 0.109 · 10.2 s | 0.109 · 15.1 s | 0.109 · 15.3 s |
 | base | 0.190 / 0.101 | *0.102 · 6.0 s* | 0.190 · 5.8 s | 0.190 · 8.7 s | 0.190 · 8.7 s |
 | fast | 0.326 / 0.174 | *0.163 · 3.8 s* | 0.326 · 3.4 s | 0.326 · 5.1 s | 0.326 · 5.1 s |
-| fast_2 | 0.543 / 0.290 | *0.260 · 2.4 s* | *0.455 · 2.4 s* | 0.543 · 3.0 s | 0.543 · 3.1 s |
+| fast_2 | 0.598 / 0.319 | *0.260 · 2.4 s* | *0.455 · 2.4 s* | 0.598 · 2.8 s | 0.598 · 2.8 s |
 
-- `far1_fast_2` is capped at 0.455 m/s (84% of 0.543), 1.4x above `far1_fast`.
+- `far1_fast_2` is capped at 0.455 m/s (76% of 0.598), 1.4x above `far1_fast`.
+- fast_2 ceiling on far2/far3 is ~0.65 m/s (`speed_scale` 23.8, far2 at 1.2 rad/s).
 - far2 and far3 have the same path length by coincidence, not the same
   proximity: far3 sits 6.4 cm farther out (mean reach 0.610 vs 0.546 m) but
   turns 9 deg less (83 vs 92 deg). Mean reach from the base: near 0.22, far1
@@ -194,7 +195,7 @@ controller still runs, but a push there is only sensed once the arm slows):
 | slow | 0.29 · 0% | 0.29 · 0% | 0.20 · 0% | 0.18 · 0% |
 | base | 0.47 · 0% | 0.50 · 0% | 0.35 · 0% | 0.31 · 0% |
 | fast | 0.75 · 27% | 0.86 · 36% | 0.61 · 0% | 0.53 · 0% |
-| fast_2 | 1.20 · 51% | 1.20 · 51% | 1.01 · 44% | 0.89 · 38% |
+| fast_2 | 1.20 · 51% | 1.20 · 51% | 1.11 · 48% | 0.98 · 43% |
 
 **Limits and how they are set**
 
@@ -230,11 +231,11 @@ controller still runs, but a push there is only sensed once the arm slows):
 - Unload roll: 7.7-8.0 s in every mode.
 - Full cycle (start to start, no pauses), slow / base / fast / fast_2:
   near 58 / 43 / 33 / 25 s, far1 51 / 36 / 28 / 24 s,
-  far2 58 / 40 / 30 / 25 s, far3 52 / 37 / 28 / 24 s.
+  far2 58 / 40 / 30 / 24 s, far3 52 / 37 / 28 / 24 s.
 - History: 2026-12-16 equal *time* per mode (m/s rose with distance), and
   fast 13 -> 10 (felt the same as fast_2); 2026-12-17 equal m/s at 1.0 rad/s
   (fast 0.272, fast_2 0.434); 2026-12-18 caps raised, near given its own
-  ladder, far modes raised step by step to 0.109 / 0.190 / 0.326 / 0.543 m/s.
+  ladder, far modes raised step by step to 0.109 / 0.190 / 0.326 / 0.598 m/s.
 
 ### Contact handling (compliant legs)
 
@@ -440,7 +441,7 @@ Short summary only. Details are in the commit messages and YAML comments.
 **2026-12-16 to 12-18: speed conditions for reporting**
 - Speed factor defined as end-effector speed (m/s), matched across chains where reachable; per-chain `v_max` on the compliant legs.
 - Compliant-leg joint cap 1.0 -> 1.2 rad/s, QP cap 75% -> 95%, `delta_max` 0.040 -> 0.052, divergence pause capped at 0.16 rad.
-- Modes: 0.109 / 0.190 / 0.326 / 0.543 m/s on far1-3 (`speed_scale` 4 / 7 / 12 / 20); near on its own ladder 0.064 / 0.102 / 0.163 / 0.26 m/s.
+- Modes: 0.109 / 0.190 / 0.326 / 0.598 m/s on far1-3 (`speed_scale` 4 / 7 / 12 / 22); near on its own ladder 0.064 / 0.102 / 0.163 / 0.26 m/s.
 
 ---
 

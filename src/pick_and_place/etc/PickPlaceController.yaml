@@ -84,7 +84,7 @@ trials:
   #
   # The two factors are independent and compose cleanly:
   #   entry:        which chain to run  -> start_1 / start_2 / start_3 / start_4
-  #   speed_scale:  how fast to run it  -> 4.0 / 7.0 / 12.0 / 20.0 (near: 2.34 / 3.75 / 6.0 / 23.8)
+  #   speed_scale:  how fast to run it  -> 4.0 / 7.0 / 12.0 / 22.0 (near: 2.34 / 3.75 / 6.0 / 23.8)
   #                 (fast 13 -> 10 on 2026-12-16: at 13 it felt the same as
   #                 fast_2 on near/far1/far2. Changed on all four chains so the
   #                 start <-> step_1 leg time stays equal across proximity.)
@@ -111,6 +111,8 @@ trials:
   #                 on every far chain. near unchanged.)
   #                 (fast_2 18 -> 20 on 2026-12-18: 0.489 -> 0.543 m/s on
   #                 far2/far3. far1 and near are already at the 1.2 rad/s cap.)
+  #                 (fast_2 20 -> 22, same day: 0.598 m/s on far2/far3; far2
+  #                 at 1.11 rad/s. Ceiling is ~23.8, where far2 hits 1.2.)
   #                 (slow/base/fast x1.3 again on 2026-11-11 from 2.0 / 3.2 /
   #                 10.0; fast_2 left at 16 - at 20.8 the base turns would
   #                 peak at 1.04 rad/s, on the QP joint-speed cap.)
@@ -173,7 +175,7 @@ trials:
     speed_scale: 12.0   # 0.326 m/s peak on far1/far2/far3. Was 10.0 (2026-12-18)
     entry: start_2
   far1_fast_2:
-    speed_scale: 20.0   # 0.543 m/s peak on far2/far3; far1 capped at 1.2 rad/s = 0.455. Was 18.0 (2026-12-18)
+    speed_scale: 22.0   # 0.598 m/s peak on far2/far3; far1 capped at 1.2 rad/s = 0.455. Was 20.0 (2026-12-18)
     entry: start_2
 
   # ── far2 (entry start_3) ──
@@ -187,7 +189,7 @@ trials:
     speed_scale: 12.0   # 0.326 m/s peak on far1/far2/far3. Was 10.0 (2026-12-18)
     entry: start_3
   far2_fast_2:
-    speed_scale: 20.0   # 0.543 m/s peak on far2/far3; far1 capped at 1.2 rad/s = 0.455. Was 18.0 (2026-12-18)
+    speed_scale: 22.0   # 0.598 m/s peak on far2/far3; far1 capped at 1.2 rad/s = 0.455. Was 20.0 (2026-12-18)
     entry: start_3
 
   # ── far3 (entry start_4) ──
@@ -201,7 +203,7 @@ trials:
     speed_scale: 12.0   # 0.326 m/s peak on far1/far2/far3. Was 10.0 (2026-12-18)
     entry: start_4
   far3_fast_2:
-    speed_scale: 20.0   # 0.543 m/s peak on far2/far3; far1 capped at 1.2 rad/s = 0.455. Was 18.0 (2026-12-18)
+    speed_scale: 22.0   # 0.598 m/s peak on far2/far3; far1 capped at 1.2 rad/s = 0.455. Was 20.0 (2026-12-18)
     entry: start_4
 
 # ═════════════════════════════════════════════════════════════════════════
